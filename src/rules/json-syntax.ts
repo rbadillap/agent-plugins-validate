@@ -8,11 +8,13 @@ export const jsonSyntax: Rule = {
   id: "json-syntax",
   level: "error",
   section: "5.2",
-  sections: { mcp: "7.2.2" },
+  sections: { mcp: "7.2.2", hooks: "7.3.2" },
   effect:
     "Clients that follow the spec reject the plugin and load none of its components.",
   effects: {
     mcp: "Clients that follow the spec turn off MCP for this plugin.",
+    hooks:
+      "Clients that follow the spec disable portable hooks for this plugin.",
   },
   appliesTo: "both",
   gate: true,

@@ -1,0 +1,22 @@
+[
+  {
+    "rule": "hooks-event",
+    "level": "error",
+    "file": "hooks.json",
+    "field": "hooks.SessionStart",
+    "current": "array (0 items)",
+    "fix": "add at least one handler object with a \"command\" field",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#732-loading-and-failure-isolation",
+    "line": 4
+  },
+  {
+    "rule": "hooks-event",
+    "level": "error",
+    "file": "hooks.json",
+    "field": "hooks.UnknownEvent",
+    "current": "array (1 items)",
+    "fix": "use a defined hook event: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#732-loading-and-failure-isolation",
+    "line": 5
+  }
+]

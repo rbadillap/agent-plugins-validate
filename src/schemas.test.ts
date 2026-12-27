@@ -18,8 +18,13 @@ for (const version of versions) {
     name.endsWith(".schema.json"),
   );
 
-  test(`schemas/${version} has the plugin and mcp schemas`, () => {
-    assert.deepEqual(files.sort(), ["mcp.schema.json", "plugin.schema.json"]);
+  test(`schemas/${version} has the schemas published for that version`, () => {
+    assert.deepEqual(
+      files.sort(),
+      version === "1.1.0"
+        ? ["hooks.schema.json", "mcp.schema.json", "plugin.schema.json"]
+        : ["mcp.schema.json", "plugin.schema.json"],
+    );
   });
 
   for (const file of files) {

@@ -9,16 +9,21 @@ const text = readFileSync(
 );
 
 // A row of the tables: | `id` | level | ... |
-const documented = new Map<string, string>();
+const documented = new Map<string, Set<string>>();
 for (const match of text.matchAll(/^\| `([a-z-]+)` \| (\w+) \|/gm)) {
   const [, id, level] = match;
-  if (id !== undefined && level !== undefined) documented.set(id, level);
+  if (id !== undefined && level !== undefined) {
+    const levels = documented.get(id) ?? new Set<string>();
+    levels.add(level);
+    documented.set(id, levels);
+  }
 }
 
 test("docs/rules.md lists every rule with its level", () => {
   for (const rule of rules) {
-    assert.equal(documented.get(rule.id), rule.level, rule.id);
+    assert.ok(documented.get(rule.id)?.has(rule.level), rule.id);
   }
+  assert.ok(documented.get("extensions-type")?.has("error"));
 });
 
 test("docs/rules.md lists no rule that doesn't exist", () => {

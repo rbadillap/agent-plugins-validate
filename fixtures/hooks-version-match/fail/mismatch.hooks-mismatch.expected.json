@@ -1,0 +1,12 @@
+[
+  {
+    "rule": "hooks-version-match",
+    "level": "error",
+    "file": "hooks.json",
+    "field": "$schema",
+    "current": "\"https://agent-plugins.org/schemas/1.1.0/hooks.schema.json\"",
+    "fix": "upgrade plugin.json to Agent Plugins 1.1.0 so it matches hooks.json",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#732-loading-and-failure-isolation",
+    "line": 2
+  }
+]

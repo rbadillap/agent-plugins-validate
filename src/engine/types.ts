@@ -1,6 +1,6 @@
 export type Level = "error" | "warning" | "notice";
 
-export type FileKind = "plugin" | "mcp";
+export type FileKind = "plugin" | "mcp" | "hooks";
 
 export type PathPart = string | number;
 
@@ -38,6 +38,7 @@ export interface PluginInput {
   root: string;
   plugin?: ManifestEntry;
   mcp?: ManifestEntry;
+  hooks?: ManifestEntry;
 }
 
 export interface CheckResult {
@@ -66,6 +67,8 @@ export interface Problem {
    */
   currentText?: string;
   fix: string;
+  /** Overrides a rule's level when the same stable rule has version-specific consequences. */
+  level?: Level;
   /** Overrides the rule's section, for a rule whose findings cite different sections. */
   section?: string;
 }
@@ -112,6 +115,8 @@ export interface Rule {
   effect: string;
   /** Overrides `effect` for one kind of file. */
   effects?: Partial<Record<FileKind, string>>;
+  /** Overrides the consequence when a version-dependent finding is an error. */
+  errorEffects?: Partial<Record<FileKind, string>>;
   appliesTo: FileKind | "both";
   /** A gate runs before the schema and stops the checks of that file when it finds a problem. */
   gate?: true;

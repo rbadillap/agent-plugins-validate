@@ -3,7 +3,7 @@ import type { FileKind, Finding } from "../engine/types.ts";
 import type { FileStatus, RunResult } from "./types.ts";
 
 export interface Report {
-  reportVersion: 1;
+  reportVersion: 2;
   action: { name: string; version: string };
   valid: boolean;
   counts: { error: number; warning: number; notice: number };
@@ -36,7 +36,7 @@ export function isValid(result: RunResult): boolean {
 /** The JSON report: every finding as data, for scripts and agents. Documented in docs/report.md. */
 export function buildReport(result: RunResult, version: string): Report {
   return {
-    reportVersion: 1,
+    reportVersion: 2,
     action: { name: "agent-plugins-validate", version },
     valid: isValid(result),
     counts: countLevels(result.findings),

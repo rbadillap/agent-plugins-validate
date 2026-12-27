@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+  "mcpServers": {
+    "local": {"type": "stdio", "command": "node", "extensions": []},
+    "remote": {"type": "streamable-http", "url": "https://example.com/mcp", "extensions": []},
+    "legacy": {"type": "sse", "url": "https://example.com/events", "extensions": []}
+  }
+}

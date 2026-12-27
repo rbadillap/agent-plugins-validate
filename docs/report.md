@@ -1,19 +1,20 @@
 # The JSON report
 
-Every run writes one report, as data for scripts and AI agents. Its path is the `report` output, and it is
+Every run of the 2.0.0 Action writes a version 2 report, as data for scripts and AI agents. Its path is the `report` output, and it is
 `$RUNNER_TEMP/agent-plugins-validate/<step>/report.json`, where `<step>` is the step's id with every
 character outside letters, digits, `_` and `-` replaced by `_`. A job that runs the Action twice gets two
-reports, and neither overwrites the other. The schema is [`report.schema.json`](report.schema.json).
+reports, and neither overwrites the other. The schema is [`report.schema.json`](report.schema.json). The `@v1` Action remains on report version 1.
 
 ```json
 {
-  "reportVersion": 1,
-  "action": { "name": "agent-plugins-validate", "version": "1.0.0" },
+  "reportVersion": 2,
+  "action": { "name": "agent-plugins-validate", "version": "2.0.0" },
   "valid": false,
   "counts": { "error": 1, "warning": 0, "notice": 0 },
   "files": [
-    { "file": "plugin.json", "kind": "plugin", "specVersion": "1.0.0", "status": "pass" },
-    { "file": "mcp.json", "kind": "mcp", "specVersion": "1.0.0", "status": "fail" }
+    { "file": "plugin.json", "kind": "plugin", "specVersion": "1.1.0", "status": "pass" },
+    { "file": "mcp.json", "kind": "mcp", "specVersion": "1.1.0", "status": "fail" },
+    { "file": "hooks.json", "kind": "hooks", "specVersion": "1.1.0", "status": "pass" }
   ],
   "findings": [
     {
@@ -23,7 +24,7 @@ reports, and neither overwrites the other. The schema is [`report.schema.json`](
       "field": "mcpServers.docs.type",
       "current": "\"http\"",
       "fix": "use \"streamable-http\"",
-      "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md#721-discovery-and-configuration",
+      "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#721-discovery-and-configuration",
       "line": 4
     }
   ],
@@ -33,7 +34,7 @@ reports, and neither overwrites the other. The schema is [`report.schema.json`](
 
 | Field | Meaning |
 | --- | --- |
-| `reportVersion` | `1`. It changes only in a major release. |
+| `reportVersion` | `2`. This major release adds `hooks` to `files[].kind`; the `@v1` Action and its report contract remain unchanged. |
 | `valid` | `true` when no finding is an `error` and `configErrors` is empty. |
 | `counts` | Findings at each level. |
 | `files[].status` | `pass`, `warn` (warnings, no errors) or `fail` (at least one error). Notices alone are `pass`. |

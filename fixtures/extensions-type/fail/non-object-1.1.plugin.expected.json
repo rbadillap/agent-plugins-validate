@@ -1,0 +1,12 @@
+[
+  {
+    "rule": "extensions-type",
+    "level": "error",
+    "file": "plugin.json",
+    "field": "extensions",
+    "current": "string (7 chars)",
+    "fix": "use an object keyed by namespace, e.g. {\"com.example.client\": {}}",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#81-extension-data",
+    "line": 4
+  }
+]

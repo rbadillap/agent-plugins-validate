@@ -112,12 +112,16 @@ test("rule ids are unique kebab-case", () => {
 
 test("every rule section exists in the specification", () => {
   for (const rule of rules) {
-    for (const kind of ["plugin", "mcp"] as const) {
+    for (const kind of ["plugin", "mcp", "hooks"] as const) {
       if (rule.appliesTo !== "both" && rule.appliesTo !== kind) continue;
-      assert.match(
-        specUrl("1.0.0", ruleSection(rule, kind)),
-        /\/v1\.0\.0\/spec\/1\.0\.0\.md#/,
-      );
+      const versions = kind === "hooks" ? ["1.1.0"] : ["1.0.0", "1.1.0"];
+      for (const version of versions) {
+        assert.ok(
+          specUrl(version, ruleSection(rule, kind)).startsWith(
+            `https://github.com/agentplugins/agent-plugins-spec/blob/v${version}/spec/${version}.md#`,
+          ),
+        );
+      }
     }
   }
 });
@@ -129,6 +133,17 @@ test("section anchors match the ones the specification's own links use", () => {
     specUrl("1.0.0", "7.2.1"),
     `${base}#721-discovery-and-configuration`,
   );
+  const base110 =
+    "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md";
+  assert.equal(
+    specUrl("1.1.0", "7.3.1"),
+    `${base110}#731-discovery-and-configuration`,
+  );
+  assert.equal(
+    specUrl("1.1.0", "7.3.2"),
+    `${base110}#732-loading-and-failure-isolation`,
+  );
+  assert.equal(specUrl("1.1.0", "8.1"), `${base110}#81-extension-data`);
   assert.equal(specUrl("1.0.0", "5.2"), `${base}#52-manifest-object`);
   assert.equal(specUrl("1.0.0", "10.2"), `${base}#102-plugin-versions`);
   assert.equal(specUrl("1.0.0", "7.2.2"), `${base}#722-loading-rules`);

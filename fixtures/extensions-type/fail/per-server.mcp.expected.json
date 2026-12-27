@@ -1,0 +1,32 @@
+[
+  {
+    "rule": "extensions-type",
+    "level": "error",
+    "file": "mcp.json",
+    "field": "mcpServers.local.extensions",
+    "current": "array (0 items)",
+    "fix": "use an object keyed by namespace, e.g. {\"com.example.client\": {}}",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#81-extension-data",
+    "line": 4
+  },
+  {
+    "rule": "extensions-type",
+    "level": "error",
+    "file": "mcp.json",
+    "field": "mcpServers.remote.extensions",
+    "current": "array (0 items)",
+    "fix": "use an object keyed by namespace, e.g. {\"com.example.client\": {}}",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#81-extension-data",
+    "line": 5
+  },
+  {
+    "rule": "extensions-type",
+    "level": "error",
+    "file": "mcp.json",
+    "field": "mcpServers.legacy.extensions",
+    "current": "array (0 items)",
+    "fix": "use an object keyed by namespace, e.g. {\"com.example.client\": {}}",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#81-extension-data",
+    "line": 6
+  }
+]

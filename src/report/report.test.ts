@@ -29,6 +29,40 @@ test("the annotation of a finding is the one in the README", () => {
   );
 });
 
+test("extension type annotation consequences distinguish version and component", () => {
+  const finding: Finding = {
+    ...http,
+    rule: "extensions-type",
+    spec: SPEC,
+    level: "warning",
+  };
+  assert.match(
+    annotationMessage(finding, "plugin"),
+    /ignore it and keep loading the plugin/,
+  );
+  const v11 = {
+    ...finding,
+    level: "error" as const,
+    spec: SPEC.replaceAll("1.0.0", "1.1.0"),
+  };
+  assert.match(annotationMessage(v11, "plugin"), /reject the plugin/);
+  assert.match(annotationMessage(v11, "mcp"), /skip this server/);
+  assert.match(annotationMessage(v11, "hooks"), /skip this handler/);
+});
+
+test("hooks gates state only portable hooks are disabled", () => {
+  for (const rule of ["json-syntax", "schema-version"]) {
+    const finding: Finding = {
+      ...http,
+      rule,
+      spec: "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#732-loading-and-failure-isolation",
+    };
+    const message = annotationMessage(finding, "hooks");
+    assert.match(message, /disable portable hooks/);
+    assert.doesNotMatch(message, /reject the plugin|turn off MCP/);
+  }
+});
+
 test("a missing value reads 'is missing', and a fix that ends with a period gets no second one", () => {
   const missing: Finding = {
     ...http,

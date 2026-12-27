@@ -1,0 +1,22 @@
+[
+  {
+    "rule": "hooks-handler",
+    "level": "error",
+    "file": "hooks.json",
+    "field": "hooks.SessionStart[1].command",
+    "current": "(missing)",
+    "fix": "add \"command\" as a single executable token, e.g. \"./hooks/run\"",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#733-command-execution-and-results",
+    "line": 4
+  },
+  {
+    "rule": "hooks-event",
+    "level": "error",
+    "file": "hooks.json",
+    "field": "hooks.UnknownEvent",
+    "current": "array (1 items)",
+    "fix": "use a defined hook event: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#732-loading-and-failure-isolation",
+    "line": 6
+  }
+]

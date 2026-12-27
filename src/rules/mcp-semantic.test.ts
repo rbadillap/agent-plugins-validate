@@ -26,6 +26,26 @@ function checkPlugin(manifest: Record<string, unknown>) {
   return check({ root: "", plugin: { path: "plugin.json", text } }).findings;
 }
 
+function check11Servers(servers: Record<string, unknown>) {
+  return check({
+    root: "",
+    plugin: {
+      path: "plugin.json",
+      text: JSON.stringify({
+        $schema: canonicalSchema("1.1.0", "plugin"),
+        name: "example-plugin",
+      }),
+    },
+    mcp: {
+      path: "mcp.json",
+      text: JSON.stringify({
+        $schema: canonicalSchema("1.1.0", "mcp"),
+        mcpServers: servers,
+      }),
+    },
+  }).findings;
+}
+
 const http = (url: string, extra: object = {}) => ({
   s: { type: "streamable-http", url, ...extra },
 });
@@ -40,6 +60,78 @@ test("commands: valid forms pass", () => {
   ]) {
     assert.equal(commandFix(command), null, command);
   }
+});
+
+test("1.1 per-server extensions are checked on every transport", () => {
+  const findings = check11Servers({
+    local: { type: "stdio", command: "node", extensions: [] },
+    remote: {
+      type: "streamable-http",
+      url: "https://example.com/mcp",
+      extensions: [],
+    },
+    legacy: { type: "sse", url: "https://example.com/events", extensions: [] },
+  });
+  assert.deepEqual(
+    findings.map(({ rule, level, field }) => [rule, level, field]),
+    [
+      ["extensions-type", "error", "mcpServers.legacy.extensions"],
+      ["extensions-type", "error", "mcpServers.local.extensions"],
+      ["extensions-type", "error", "mcpServers.remote.extensions"],
+    ],
+  );
+  assert.deepEqual(
+    check11Servers({
+      local: {
+        type: "stdio",
+        command: "node",
+        extensions: { "com.example": {} },
+      },
+      remote: {
+        type: "streamable-http",
+        url: "https://example.com/mcp",
+        extensions: { "com.example": {} },
+      },
+      legacy: {
+        type: "sse",
+        url: "https://example.com/events",
+        extensions: { "com.example": {} },
+      },
+    }),
+    [],
+  );
+});
+
+test("1.1 cwd accepts every schema alternative and rejects an escaping path once", () => {
+  for (const cwd of [
+    "./data",
+    "$" + "{PLUGIN_ROOT}",
+    "$" + "{PLUGIN_ROOT}/cache",
+    "$" + "{PLUGIN_DATA}",
+    "$" + "{PLUGIN_DATA}/cache",
+  ]) {
+    assert.deepEqual(
+      check11Servers({
+        local: { type: "stdio", command: "node", cwd },
+      }),
+      [],
+      cwd,
+    );
+  }
+  const invalid = check11Servers({
+    local: { type: "stdio", command: "node", cwd: "somewhere" },
+  });
+  assert.deepEqual(
+    invalid.map(({ rule, field }) => [rule, field]),
+    [["mcp-cwd", "mcpServers.local.cwd"]],
+  );
+  const escaped = check11Servers({
+    local: { type: "stdio", command: "node", cwd: "./../../outside" },
+  });
+  assert.deepEqual(
+    escaped.map(({ rule, field }) => [rule, field]),
+    [["mcp-cwd", "mcpServers.local.cwd"]],
+  );
 });
 
 test("commands: when every token is safe, the fix is exact", () => {

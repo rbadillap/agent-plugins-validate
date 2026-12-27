@@ -61,11 +61,25 @@ export const mcpCwd: Rule = {
     }
     return problems;
   },
-  claim(error: SchemaError): Claim | undefined {
-    if (error.server === undefined || error.keyword !== "pattern") {
+  claim(error: SchemaError, ctx: RuleContext): Claim | undefined {
+    if (error.server === undefined) {
       return undefined;
     }
     if (error.path.length !== 3 || error.path[2] !== "cwd") return undefined;
+    if (error.keyword === "anyOf") {
+      return {
+        path: error.path,
+        current: error.value,
+        fix: FORM_FIX,
+      };
+    }
+    if (
+      ctx.specVersion === "1.1.0" &&
+      (error.keyword === "pattern" || error.keyword === "const")
+    ) {
+      return "drop";
+    }
+    if (error.keyword !== "pattern") return undefined;
     return {
       path: error.path,
       current: error.value,

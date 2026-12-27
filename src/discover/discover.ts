@@ -285,6 +285,19 @@ export async function discover(options: {
         else input.mcp = loaded.entry;
       }
     }
+    if (input.plugin !== undefined) {
+      const relative = root === "" ? "hooks.json" : `${root}/hooks.json`;
+      const loaded = await load(workspace, relative);
+      if (loaded.kind === "skipped") result.warnings.push(loaded.warning);
+      else if (loaded.kind === "tooLarge") {
+        result.configErrors.push({
+          id: "manifest-too-large",
+          message: `${relative} is larger than 1 MiB; manifests are small JSON files, so check that this is the right file`,
+        });
+      } else if (loaded.kind === "entry") {
+        input.hooks = loaded.entry;
+      }
+    }
     if (isDefault && root === "" && input.plugin === undefined) {
       input.plugin = { path: "plugin.json", unreadable: "missing" };
     }

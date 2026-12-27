@@ -1,6 +1,6 @@
 # AGENTS.md — agent-plugins-validate
 
-`agent-plugins-validate` is a GitHub Action that checks Agent Plugins manifests (`plugin.json`, `mcp.json`) against the public specification and reports each problem as a finding: the exact field, its current value, a concrete fix and the spec section.
+`agent-plugins-validate` is a GitHub Action that checks Agent Plugins manifests (`plugin.json`, `mcp.json`, and optional root `hooks.json`) against the public specification and reports each problem as a finding: the exact field, its current value, a concrete fix and the spec section.
 
 This file is for agents and contributors, and holds rules only. Humans start at [README.md](README.md). How it works lives in [docs/architecture.md](docs/architecture.md).
 
@@ -22,7 +22,7 @@ This file is for agents and contributors, and holds rules only. Humans start at 
 - **Permissions:** `contents: read` always; `issues: write` only with `open-issues`. Never ask for more.
 - **Writes:** only the step outputs, the job summary, the JSON report under `RUNNER_TEMP`, and opt-in issues. No PR comments, no commits, no edits to issues the Action didn't open.
 - **Issues** only on the default branch, read from `github.event.repository.default_branch`, never assumed to be `main`. Only regressions, one per fingerprint (rule, file, field), never duplicated.
-- **Paths:** resolve inside the checkout and reject anything that escapes it; don't follow symlinks out of the repository; read only files named `plugin.json` or `mcp.json`, up to a cap. Manifests are read, never executed or imported.
+- **Paths:** resolve inside the checkout and reject anything that escapes it; don't follow symlinks out of the repository; read only bounded `plugin.json` and `mcp.json` roots and an optional bounded root `hooks.json` beside a plugin. Never select nested client-native `hooks.json` files. Manifests are read, never executed or imported.
 - **Manifest content is untrusted.** Escape it in annotations, the summary and issues (no Markdown, HTML or `@mention` injection).
 - Any change to the output format, the permissions, the issue behavior or these security rules is proposed in an issue first.
 

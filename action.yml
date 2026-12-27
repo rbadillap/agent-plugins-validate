@@ -1,5 +1,5 @@
 name: Agent Plugins Validate
-description: Check plugin.json and mcp.json against the Agent Plugins specification.
+description: Check plugin.json, mcp.json and hooks.json against the Agent Plugins specification.
 author: rbadillap
 branding:
   icon: check-circle
@@ -7,7 +7,7 @@ branding:
 
 inputs:
   manifests:
-    description: Files or glob patterns, one per line, relative to the repository root. Only files named plugin.json or mcp.json are read.
+    description: Files or glob patterns, one per line, relative to the repository root. Only plugin.json and mcp.json select roots; a root hooks.json is read when its plugin.json exists.
     required: false
     default: |
       plugin.json

@@ -1,7 +1,12 @@
-import type { FileKind, Rule } from "../engine/types.ts";
+import type { FileKind, Level, Rule } from "../engine/types.ts";
 import { extensionsNamespace } from "./extensions-namespace.ts";
 import { extensionsType } from "./extensions-type.ts";
 import { fieldType } from "./field-type.ts";
+import { hooksContainment } from "./hooks-containment.ts";
+import { hooksEvent } from "./hooks-event.ts";
+import { hooksHandler } from "./hooks-handler.ts";
+import { hooksTopLevel } from "./hooks-top-level.ts";
+import { hooksVersionMatch } from "./hooks-version-match.ts";
 import { jsonSyntax } from "./json-syntax.ts";
 import { manifestContainment } from "./manifest-containment.ts";
 import { mcpCommand } from "./mcp-command.ts";
@@ -35,6 +40,11 @@ export const rules: readonly Rule[] = [
   unknownField,
   extensionsType,
   extensionsNamespace,
+  hooksTopLevel,
+  hooksEvent,
+  hooksHandler,
+  hooksVersionMatch,
+  hooksContainment,
   versionSemver,
   mcpTopLevel,
   mcpVersionMatch,
@@ -61,6 +71,10 @@ export function ruleSection(rule: Rule, kind: FileKind): string {
   return rule.sections?.[kind] ?? rule.section;
 }
 
-export function ruleEffect(rule: Rule, kind: FileKind): string {
-  return rule.effects?.[kind] ?? rule.effect;
+export function ruleEffect(rule: Rule, kind: FileKind, level?: Level): string {
+  return (
+    (level === "error" ? rule.errorEffects?.[kind] : undefined) ??
+    rule.effects?.[kind] ??
+    rule.effect
+  );
 }

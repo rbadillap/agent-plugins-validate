@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/rbadillap/agent-plugins-validate/blob/main/docs/report.schema.json",
   "title": "agent-plugins-validate report",
-  "description": "The JSON report written by every run, version 1. See docs/report.md.",
+  "description": "The JSON report written by every run, version 2. See docs/report.md.",
   "type": "object",
   "required": [
     "reportVersion",
@@ -15,7 +15,7 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "reportVersion": { "const": 1 },
+    "reportVersion": { "const": 2 },
     "action": {
       "type": "object",
       "required": ["name", "version"],
@@ -44,7 +44,7 @@
         "additionalProperties": false,
         "properties": {
           "file": { "type": "string" },
-          "kind": { "enum": ["plugin", "mcp"] },
+          "kind": { "enum": ["plugin", "mcp", "hooks"] },
           "specVersion": { "type": ["string", "null"] },
           "status": { "enum": ["pass", "warn", "fail"] }
         }

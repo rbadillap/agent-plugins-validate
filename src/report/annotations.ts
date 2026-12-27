@@ -17,7 +17,7 @@ export function annotationMessage(finding: Finding, kind: FileKind): string {
       : `${finding.field} is ${finding.current}.`;
   const label = sectionLabel(finding.spec);
   const spec = label === null ? finding.spec : `${label} ${finding.spec}`;
-  return `${subject} ${sentence(finding.fix)}\n${sentence(ruleEffect(rule, kind))} Spec: ${spec}`;
+  return `${subject} ${sentence(finding.fix)}\n${sentence(ruleEffect(rule, kind, finding.level))} Spec: ${spec}`;
 }
 
 /** One workflow command per finding, at its level and on its line. */

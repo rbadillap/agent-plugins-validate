@@ -192,10 +192,14 @@ export async function run(context: Context, deps: Deps): Promise<number> {
         sha: context.sha,
         before: context.event.before,
         forced: context.event.forced,
-        findings: result.findings,
-        paths,
-        files: result.files,
-        plugins,
+        findings: result.findings.filter(
+          (finding) => kinds.get(finding.file) !== "hooks",
+        ),
+        paths: result.findings.flatMap((finding, index) =>
+          kinds.get(finding.file) === "hooks" ? [] : [paths[index] ?? []],
+        ),
+        files: result.files.filter((file) => file.kind !== "hooks"),
+        plugins: plugins.map(({ hooks: _hooks, ...plugin }) => plugin),
       });
     } catch {
       outcome = failedOutcome();

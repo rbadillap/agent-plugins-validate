@@ -18,10 +18,20 @@ const PLUGIN = JSON.stringify({
   $schema: canonicalSchema("1.0.0", "plugin"),
   name: "example-plugin",
 });
-function mcp(type: string, extra: Record<string, unknown> = {}): string {
+function plugin(version: string): string {
+  return JSON.stringify({
+    $schema: canonicalSchema(version, "plugin"),
+    name: "example-plugin",
+  });
+}
+function mcp(
+  type: string,
+  extra: Record<string, unknown> = {},
+  version = "1.0.0",
+): string {
   return `${JSON.stringify(
     {
-      $schema: canonicalSchema("1.0.0", "mcp"),
+      $schema: canonicalSchema(version, "mcp"),
       mcpServers: {
         docs: { type, url: "https://docs.example.com/mcp", ...extra },
       },
@@ -1054,5 +1064,144 @@ test("reads say what could not be read: earlier versions, or the issues", async 
     assert.doesNotMatch(tracker.summary(), /earlier versions/);
   } finally {
     tracker.sb.cleanup();
+  }
+});
+
+test("hooks findings stay out of issue reconciliation while MCP regressions remain eligible", async () => {
+  const sb = createSandbox();
+  const gh = new FakeGitHub();
+  gh.commits.add(BEFORE);
+  const currentPlugin = plugin("1.1.0");
+  sb.put("plugin.json", currentPlugin);
+  sb.put("mcp.json", mcp("http", {}, "1.1.0"));
+  sb.put(
+    "hooks.json",
+    JSON.stringify({
+      $schema: canonicalSchema("1.1.0", "hooks"),
+      hooks: { Stop: [{ args: ["private-handler-value"] }] },
+    }),
+  );
+  gh.contents.set(`${BEFORE}:plugin.json`, currentPlugin);
+  gh.contents.set(`${BEFORE}:mcp.json`, mcp("streamable-http", {}, "1.1.0"));
+  const go = () =>
+    run(
+      sb.context({
+        openIssues: true,
+        token: "token",
+        sha: SHA,
+        event: { defaultBranch: "main", before: BEFORE, forced: false },
+      }),
+      {
+        io: sb.io,
+        createClient: (options) =>
+          createClient({ ...options, fetch: gh.fetch }),
+      },
+    );
+  try {
+    assert.equal(await go(), 1);
+    assert.equal(gh.issues.length, 1);
+    assert.match(gh.issues[0]?.body ?? "", /`mcp-server-type`/);
+    assert.doesNotMatch(JSON.stringify(gh.issues), /hooks-handler|hooks\.json/);
+    assert.doesNotMatch(JSON.stringify(gh.issues), /private-handler-value/);
+  } finally {
+    sb.cleanup();
+  }
+});
+
+test("a version mismatch issue requires both prior manifests to pass version selection", async () => {
+  for (const [priorPlugin, priorMcp, shouldOpen] of [
+    [plugin("1.1.0"), mcp("streamable-http", {}, "1.1.0"), true],
+    [plugin("1.0.0"), mcp("streamable-http", {}, "1.0.0"), true],
+    [undefined, mcp("streamable-http", {}, "1.1.0"), false],
+    [plugin("9.9.0"), mcp("streamable-http", {}, "1.1.0"), false],
+    [
+      JSON.stringify({ name: "example-plugin" }),
+      mcp("streamable-http", {}, "1.1.0"),
+      false,
+    ],
+  ] as const) {
+    const sb = createSandbox();
+    const gh = new FakeGitHub();
+    gh.commits.add(BEFORE);
+    sb.put("plugin.json", plugin("1.1.0"));
+    sb.put("mcp.json", mcp("streamable-http", {}, "1.0.0"));
+    if (priorPlugin !== undefined)
+      gh.contents.set(`${BEFORE}:plugin.json`, priorPlugin);
+    gh.contents.set(`${BEFORE}:mcp.json`, priorMcp);
+    try {
+      const code = await run(
+        sb.context({
+          openIssues: true,
+          token: "token",
+          sha: SHA,
+          event: { defaultBranch: "main", before: BEFORE, forced: false },
+        }),
+        {
+          io: sb.io,
+          createClient: (options) =>
+            createClient({ ...options, fetch: gh.fetch }),
+        },
+      );
+      assert.equal(code, 1);
+      assert.equal(
+        gh.issues.some((issue) =>
+          issue.body?.includes("rule=mcp-version-match"),
+        ),
+        shouldOpen,
+      );
+    } finally {
+      sb.cleanup();
+    }
+  }
+});
+
+test("an existing mismatch issue stays open if the current sibling fails its schema gate", async () => {
+  const sb = createSandbox();
+  const gh = new FakeGitHub();
+  gh.commits.add(BEFORE);
+  gh.contents.set(`${BEFORE}:plugin.json`, plugin("1.1.0"));
+  gh.contents.set(`${BEFORE}:mcp.json`, mcp("streamable-http", {}, "1.1.0"));
+  sb.put("plugin.json", plugin("1.1.0"));
+  sb.put("mcp.json", mcp("streamable-http", {}, "1.0.0"));
+  const go = () =>
+    run(
+      sb.context({
+        openIssues: true,
+        token: "token",
+        sha: SHA,
+        event: { defaultBranch: "main", before: BEFORE, forced: false },
+      }),
+      {
+        io: sb.io,
+        createClient: (options) =>
+          createClient({ ...options, fetch: gh.fetch }),
+      },
+    );
+  try {
+    await go();
+    const mismatch = gh.issues.find((issue) =>
+      issue.body?.includes("rule=mcp-version-match"),
+    );
+    assert.ok(mismatch);
+    sb.put(
+      "plugin.json",
+      JSON.stringify({
+        $schema: canonicalSchema("9.9.0", "plugin"),
+        name: "example-plugin",
+      }),
+    );
+    await go();
+    assert.equal(mismatch.state, "open");
+    assert.equal(
+      gh.requests.some(
+        (request) =>
+          request.method === "POST" &&
+          request.path.endsWith(`/issues/${mismatch.number}/comments`) &&
+          JSON.stringify(request.body).includes("Fixed in"),
+      ),
+      false,
+    );
+  } finally {
+    sb.cleanup();
   }
 });
