@@ -253,10 +253,10 @@ test("report.json validates against docs/report.schema.json", async () => {
       sb.files.get(
         path.join(sb.temp, "agent-plugins-validate", "hooks", "report.json"),
       ) ?? "null",
-    );
+    ) as { files: { kind: string }[] };
     assert.ok(validate(hooksReport), JSON.stringify(validate.errors));
     assert.deepEqual(
-      hooksReport.files.map((file: { kind: string }) => file.kind),
+      hooksReport.files.map((file) => file.kind),
       ["plugin", "hooks"],
     );
     assert.ok(!validate({ reportVersion: 1 }));

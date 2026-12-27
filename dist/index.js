@@ -7603,10 +7603,10 @@ import path3 from "node:path";
 // package.json
 var package_default = {
   name: "agent-plugins-validate",
-  version: "1.0.0",
+  version: "2.0.0",
   private: true,
   type: "module",
-  description: "Check plugin.json and mcp.json against the Agent Plugins specification.",
+  description: "Check plugin.json, mcp.json and hooks.json against the Agent Plugins specification.",
   license: "MIT",
   engines: {
     node: ">=24"
@@ -7826,6 +7826,19 @@ async function discover(options) {
         else input.mcp = loaded.entry;
       }
     }
+    if (input.plugin !== void 0) {
+      const relative = root === "" ? "hooks.json" : `${root}/hooks.json`;
+      const loaded = await load(workspace, relative);
+      if (loaded.kind === "skipped") result.warnings.push(loaded.warning);
+      else if (loaded.kind === "tooLarge") {
+        result.configErrors.push({
+          id: "manifest-too-large",
+          message: `${relative} is larger than 1 MiB; manifests are small JSON files, so check that this is the right file`
+        });
+      } else if (loaded.kind === "entry") {
+        input.hooks = loaded.entry;
+      }
+    }
     if (isDefault && root === "" && input.plugin === void 0) {
       input.plugin = { path: "plugin.json", unreadable: "missing" };
     }
@@ -7835,6 +7848,16 @@ async function discover(options) {
   }
   return result;
 }
+
+// src/rules/hooks-containment.ts
+var hooksContainment = {
+  id: "hooks-containment",
+  level: "error",
+  section: "7.3.2",
+  effect: "Clients that follow the spec disable portable hooks for this plugin.",
+  appliesTo: "hooks",
+  check: () => []
+};
 
 // src/engine/format.ts
 var PLAIN_KEY = /^[A-Za-z0-9_.$-]{1,64}$/;
@@ -7890,18 +7913,50 @@ var extensionsNamespace = {
   id: "extensions-namespace",
   level: "warning",
   section: "8",
+  sections: { mcp: "8.1" },
   effect: "Clients ignore a namespace they don't implement, so this only matters to the client that owns it.",
-  appliesTo: "plugin",
+  appliesTo: "both",
   check(ctx) {
     if (!ctx.parsed.ok || !isObject(ctx.parsed.value)) return [];
-    const extensions = ctx.parsed.value.extensions;
-    if (!isObject(extensions)) return [];
-    return Object.keys(extensions).filter((key) => !REVERSE_DOMAIN.test(key)).map((key) => ({
-      path: ["extensions", key],
-      current: key,
-      ...shownName(key),
-      fix: 'the namespace is the reverse domain of the client these settings are for, e.g. "com.example.myclient" for a client at example.com. Use the namespace that client documents: the client reads its settings by this key, so a guessed name means it stops reading them'
-    }));
+    const extensionsByPath = [];
+    if (ctx.kind === "plugin") {
+      extensionsByPath.push({
+        path: ["extensions"],
+        value: ctx.parsed.value.extensions
+      });
+    } else if (ctx.kind === "mcp" && ctx.specVersion === "1.1.0" && isObject(ctx.parsed.value.mcpServers)) {
+      for (const [name, server] of Object.entries(
+        ctx.parsed.value.mcpServers
+      )) {
+        if (isObject(server)) {
+          extensionsByPath.push({
+            path: ["mcpServers", name, "extensions"],
+            value: server.extensions
+          });
+        }
+      }
+    } else if (ctx.kind === "hooks" && isObject(ctx.parsed.value.hooks)) {
+      for (const [event, handlers] of Object.entries(ctx.parsed.value.hooks)) {
+        if (!Array.isArray(handlers)) continue;
+        handlers.forEach((handler, index) => {
+          if (isObject(handler)) {
+            extensionsByPath.push({
+              path: ["hooks", event, index, "extensions"],
+              value: handler.extensions
+            });
+          }
+        });
+      }
+    }
+    return extensionsByPath.flatMap(({ path: path4, value }) => {
+      if (!isObject(value)) return [];
+      return Object.keys(value).filter((key) => !REVERSE_DOMAIN.test(key)).map((key) => ({
+        path: [...path4, key],
+        current: key,
+        ...shownName(key),
+        fix: ctx.specVersion === "1.1.0" ? 'use the reverse domain of the client these settings are for, e.g. "com.example.myclient"' : 'the namespace is the reverse domain of the client these settings are for, e.g. "com.example.myclient" for a client at example.com. Use the namespace that client documents: the client reads its settings by this key, so a guessed name means it stops reading them'
+      }));
+    });
   }
 };
 
@@ -7911,26 +7966,30 @@ var extensionsType = {
   level: "warning",
   section: "8.1",
   effect: "Clients that follow the spec report this field, ignore it and keep loading the plugin.",
-  appliesTo: "plugin",
+  appliesTo: "both",
   check() {
     return [];
   },
-  claim(error) {
-    if (error.keyword !== "type" || error.path[0] !== "extensions") {
+  claim(error, ctx) {
+    const extensionsPath = ctx.kind === "plugin" ? error.path[0] === "extensions" : ctx.kind === "mcp" ? error.path[0] === "mcpServers" && error.path[2] === "extensions" : error.path[0] === "hooks" && error.path[3] === "extensions";
+    if (error.keyword !== "type" || !extensionsPath) {
       return void 0;
     }
-    if (error.path.length === 1) {
+    const relativeLength = ctx.kind === "plugin" ? error.path.length : ctx.kind === "mcp" ? error.path.length - 2 : error.path.length - 3;
+    if (relativeLength === 1) {
       return {
         path: error.path,
         current: error.value,
-        fix: 'use an object keyed by namespace, e.g. {"com.example.client": {}}'
+        fix: 'use an object keyed by namespace, e.g. {"com.example.client": {}}',
+        ...ctx.kind === "hooks" ? { level: "warning" } : ctx.specVersion === "1.1.0" ? { level: "error" } : {}
       };
     }
-    if (error.path.length === 2) {
+    if (relativeLength === 2) {
       return {
         path: error.path,
         current: error.value,
-        fix: "use an object, e.g. {}"
+        fix: "use an object, e.g. {}",
+        ...ctx.kind === "hooks" ? { level: "warning" } : ctx.specVersion === "1.1.0" ? { level: "error" } : {}
       };
     }
     return void 0;
@@ -7943,7 +8002,10 @@ var STRING_FIELDS = [
   "description",
   "homepage",
   "repository",
-  "license"
+  "license",
+  "displayName",
+  "privacyPolicyUrl",
+  "termsOfServiceUrl"
 ];
 var AUTHOR_FIELDS = ["name", "email", "url"];
 var STRING = "use a string";
@@ -7994,60 +8056,37 @@ var fieldType = {
   }
 };
 
-// src/rules/json-syntax.ts
-function isObject2(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-var jsonSyntax = {
-  id: "json-syntax",
-  level: "error",
-  section: "5.2",
-  sections: { mcp: "7.2.2" },
-  effect: "Clients that follow the spec reject the plugin and load none of its components.",
-  effects: {
-    mcp: "Clients that follow the spec turn off MCP for this plugin."
-  },
-  appliesTo: "both",
-  gate: true,
-  check(ctx) {
-    if (!ctx.parsed.ok) {
-      if (ctx.text.startsWith("\uFEFF")) {
-        return [
-          {
-            path: [],
-            current: void 0,
-            currentText: "(not valid JSON)",
-            fix: "remove the byte order mark at the start of the file"
-          }
-        ];
-      }
-      return [
-        {
-          path: [],
-          current: void 0,
-          currentText: "(not valid JSON)",
-          fix: "fix the JSON syntax at this line: check commas, quotes and brackets"
-        }
-      ];
+// src/rules/hooks-event.ts
+var EVENTS = [
+  "SessionStart",
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "Stop"
+];
+var hooksEvent = {
+  id: "hooks-event",
+  level: "warning",
+  section: "7.3.2",
+  effect: "Clients that follow the spec skip this hook event and continue loading other events.",
+  appliesTo: "hooks",
+  check: () => [],
+  claim(error) {
+    if (error.path.length === 2 && error.path[0] === "hooks" && error.keyword === "additionalProperties") {
+      return {
+        path: error.path,
+        current: error.value,
+        fix: `use a defined hook event: ${EVENTS.join(", ")}`
+      };
     }
-    if (!isObject2(ctx.parsed.value)) {
-      return [
-        { path: [], current: ctx.parsed.value, fix: "use a JSON object" }
-      ];
+    if (error.path.length === 2 && error.path[0] === "hooks" && (error.keyword === "type" || error.keyword === "minItems")) {
+      return {
+        path: error.path,
+        current: error.value,
+        fix: error.keyword === "minItems" ? 'add at least one handler object with a "command" field' : "use a nonempty array of handler objects"
+      };
     }
-    return [];
-  }
-};
-
-// src/rules/manifest-containment.ts
-var manifestContainment = {
-  id: "manifest-containment",
-  level: "error",
-  section: "4.1",
-  effect: "Clients that follow the spec reject the plugin and load none of its components.",
-  appliesTo: "plugin",
-  check() {
-    return [];
+    return void 0;
   }
 };
 
@@ -8251,6 +8290,241 @@ var mcpCommand = {
   }
 };
 
+// src/rules/hooks-handler.ts
+var COMMAND_FIX = 'use one executable token, e.g. "node", or a plugin-relative path such as "./hooks/run"';
+var hooksHandler = {
+  id: "hooks-handler",
+  level: "error",
+  section: "7.3.3",
+  effect: "Clients that follow the spec skip this handler and continue loading other handlers.",
+  appliesTo: "hooks",
+  check(ctx) {
+    if (!ctx.parsed.ok || !isObject(ctx.parsed.value)) return [];
+    const hooks = ctx.parsed.value.hooks;
+    if (!isObject(hooks)) return [];
+    const problems = [];
+    for (const [event, handlers] of Object.entries(hooks)) {
+      if (!Array.isArray(handlers)) continue;
+      handlers.forEach((handler, index) => {
+        if (!isObject(handler) || typeof handler.command !== "string") return;
+        if (handler.command === "") return;
+        if (commandFix(handler.command) !== null) {
+          problems.push({
+            path: ["hooks", event, index, "command"],
+            current: handler.command,
+            fix: COMMAND_FIX
+          });
+        }
+      });
+    }
+    return problems;
+  },
+  claim(error) {
+    if (error.path[0] !== "hooks" || error.path.length < 3 || error.path.includes("extensions")) {
+      return void 0;
+    }
+    if (error.path.length === 3 && error.keyword === "type") {
+      return {
+        path: error.path,
+        current: error.value,
+        fix: "use a handler object with a command field"
+      };
+    }
+    if (error.path.length >= 4 && (error.keyword === "required" || error.keyword === "type" || error.keyword === "minLength" || error.keyword === "additionalProperties")) {
+      if (error.path[3] === "command") {
+        return {
+          path: error.path,
+          current: error.value,
+          fix: error.keyword === "required" ? `add "command" as a single executable token, e.g. "./hooks/run"` : COMMAND_FIX
+        };
+      }
+      if (error.path[3] === "args") {
+        return {
+          path: error.path,
+          current: error.value,
+          fix: 'use an array of strings for "args"'
+        };
+      }
+      if (error.path.length === 4) {
+        return {
+          path: error.path,
+          current: error.value,
+          fix: "remove this field; handlers have only command, args and extensions"
+        };
+      }
+    }
+    return void 0;
+  }
+};
+
+// src/rules/hooks-top-level.ts
+var hooksTopLevel = {
+  id: "hooks-top-level",
+  level: "error",
+  section: "7.3.1",
+  effect: "Clients that follow the spec disable portable hooks for this plugin.",
+  appliesTo: "hooks",
+  check: () => [],
+  claim(error) {
+    if (error.path.length === 1 && error.keyword === "additionalProperties") {
+      return {
+        path: error.path,
+        current: error.value,
+        fix: 'remove fields other than "$schema" and "hooks"'
+      };
+    }
+    if (error.path.length === 1 && error.path[0] === "hooks" && (error.keyword === "type" || error.keyword === "required")) {
+      return {
+        path: error.path,
+        current: error.value,
+        fix: error.keyword === "required" ? 'add "hooks" as an object, e.g. {}' : "use an object keyed by hook event"
+      };
+    }
+    return void 0;
+  }
+};
+
+// src/rules/schema-version.ts
+var CANONICAL = /^https:\/\/agent-plugins\.org\/schemas\/([^/]+)\/(?:plugin|mcp|hooks)\.schema\.json$/;
+var SCHEMA_SHAPE = /^https?:\/\/agent-plugins\.org\/schemas\/\d+\.\d+\.\d+\/(?:plugin|mcp|hooks)\.schema\.json$/;
+function canonicalSchema(version, kind) {
+  return `https://agent-plugins.org/schemas/${version}/${kind}.schema.json`;
+}
+function declaredVersion(value, kind, supported) {
+  if (typeof value !== "object" || value === null) return null;
+  const schema = value.$schema;
+  return supported.find((version) => schema === canonicalSchema(version, kind)) ?? null;
+}
+function fixFor3(declared, kind, supported, preferred) {
+  const latest = supported[0];
+  const suggestion = preferred !== void 0 && supported.includes(preferred) ? preferred : latest;
+  if (suggestion === void 0) return "use a supported $schema";
+  if (declared === void 0) {
+    return `add "$schema": "${canonicalSchema(suggestion, kind)}"`;
+  }
+  const match = CANONICAL.exec(
+    typeof declared === "string" ? declared.replace(/^http:\/\//, "https://") : ""
+  );
+  const version = match?.[1];
+  if (version !== void 0 && supported.includes(version)) {
+    return `use "${canonicalSchema(version, kind)}"`;
+  }
+  if (version !== void 0) {
+    return `use "${canonicalSchema(suggestion, kind)}"; this Action supports Agent Plugins ${supported.join(", ")}`;
+  }
+  return `use "${canonicalSchema(suggestion, kind)}"`;
+}
+var schemaVersion = {
+  id: "schema-version",
+  level: "error",
+  section: "5.2",
+  sections: { mcp: "7.2.1", hooks: "7.3.1" },
+  effect: "Clients that follow the spec reject the plugin when they don't recognize this version.",
+  effects: {
+    mcp: "Clients that follow the spec turn off MCP for this plugin."
+  },
+  appliesTo: "both",
+  gate: true,
+  check(ctx) {
+    if (!ctx.parsed.ok) return [];
+    if (declaredVersion(ctx.parsed.value, ctx.kind, ctx.supportedVersions) !== null)
+      return [];
+    const declared = ctx.parsed.value.$schema;
+    return [
+      {
+        path: ["$schema"],
+        current: declared,
+        ...typeof declared === "string" && SCHEMA_SHAPE.test(declared) ? { currentText: JSON.stringify(declared) } : {},
+        fix: fixFor3(
+          declared,
+          ctx.kind,
+          ctx.supportedVersions,
+          ctx.sibling?.specVersion ?? void 0
+        )
+      }
+    ];
+  }
+};
+
+// src/rules/hooks-version-match.ts
+var hooksVersionMatch = {
+  id: "hooks-version-match",
+  level: "error",
+  section: "7.3.2",
+  effect: "Clients that follow the spec disable portable hooks for this plugin.",
+  appliesTo: "hooks",
+  check(ctx) {
+    const pluginVersion = ctx.sibling?.specVersion;
+    if (ctx.specVersion === null || pluginVersion === void 0) return [];
+    if (ctx.specVersion === pluginVersion) return [];
+    return [
+      {
+        path: ["$schema"],
+        current: canonicalSchema(ctx.specVersion, "hooks"),
+        currentText: JSON.stringify(canonicalSchema(ctx.specVersion, "hooks")),
+        fix: `upgrade plugin.json to Agent Plugins ${ctx.specVersion} so it matches hooks.json`
+      }
+    ];
+  }
+};
+
+// src/rules/json-syntax.ts
+function isObject2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+var jsonSyntax = {
+  id: "json-syntax",
+  level: "error",
+  section: "5.2",
+  sections: { mcp: "7.2.2", hooks: "7.3.2" },
+  effect: "Clients that follow the spec reject the plugin and load none of its components.",
+  effects: {
+    mcp: "Clients that follow the spec turn off MCP for this plugin."
+  },
+  appliesTo: "both",
+  gate: true,
+  check(ctx) {
+    if (!ctx.parsed.ok) {
+      if (ctx.text.startsWith("\uFEFF")) {
+        return [
+          {
+            path: [],
+            current: void 0,
+            currentText: "(not valid JSON)",
+            fix: "remove the byte order mark at the start of the file"
+          }
+        ];
+      }
+      return [
+        {
+          path: [],
+          current: void 0,
+          currentText: "(not valid JSON)",
+          fix: "fix the JSON syntax at this line: check commas, quotes and brackets"
+        }
+      ];
+    }
+    if (!isObject2(ctx.parsed.value)) {
+      return [
+        { path: [], current: ctx.parsed.value, fix: "use a JSON object" }
+      ];
+    }
+    return [];
+  }
+};
+
+// src/rules/manifest-containment.ts
+var manifestContainment = {
+  id: "manifest-containment",
+  level: "error",
+  section: "4.1",
+  effect: "Clients that follow the spec reject the plugin and load none of its components.",
+  appliesTo: "plugin",
+  check() {
+    return [];
+  }
+};
+
 // src/rules/mcp-component-location.ts
 var mcpComponentLocation = {
   id: "mcp-component-location",
@@ -8302,11 +8576,22 @@ var mcpCwd = {
     }
     return problems;
   },
-  claim(error) {
-    if (error.server === void 0 || error.keyword !== "pattern") {
+  claim(error, ctx) {
+    if (error.server === void 0) {
       return void 0;
     }
     if (error.path.length !== 3 || error.path[2] !== "cwd") return void 0;
+    if (error.keyword === "anyOf") {
+      return {
+        path: error.path,
+        current: error.value,
+        fix: FORM_FIX
+      };
+    }
+    if (ctx.specVersion === "1.1.0" && (error.keyword === "pattern" || error.keyword === "const")) {
+      return "drop";
+    }
+    if (error.keyword !== "pattern") return void 0;
     return {
       path: error.path,
       current: error.value,
@@ -8668,62 +8953,6 @@ var mcpUrl = {
   }
 };
 
-// src/rules/schema-version.ts
-var CANONICAL = /^https:\/\/agent-plugins\.org\/schemas\/([^/]+)\/(?:plugin|mcp)\.schema\.json$/;
-var SCHEMA_SHAPE = /^https?:\/\/agent-plugins\.org\/schemas\/\d+\.\d+\.\d+\/(?:plugin|mcp)\.schema\.json$/;
-function canonicalSchema(version, kind) {
-  return `https://agent-plugins.org/schemas/${version}/${kind}.schema.json`;
-}
-function declaredVersion(value, kind, supported) {
-  if (typeof value !== "object" || value === null) return null;
-  const schema = value.$schema;
-  return supported.find((version) => schema === canonicalSchema(version, kind)) ?? null;
-}
-function fixFor3(declared, kind, supported) {
-  const latest = supported[0];
-  if (latest === void 0) return "use a supported $schema";
-  if (declared === void 0) {
-    return `add "$schema": "${canonicalSchema(latest, kind)}"`;
-  }
-  const match = CANONICAL.exec(
-    typeof declared === "string" ? declared.replace(/^http:\/\//, "https://") : ""
-  );
-  const version = match?.[1];
-  if (version !== void 0 && supported.includes(version)) {
-    return `use "${canonicalSchema(version, kind)}"`;
-  }
-  if (version !== void 0) {
-    return `use "${canonicalSchema(latest, kind)}"; this Action supports Agent Plugins ${supported.join(", ")}`;
-  }
-  return `use "${canonicalSchema(latest, kind)}"`;
-}
-var schemaVersion = {
-  id: "schema-version",
-  level: "error",
-  section: "5.2",
-  sections: { mcp: "7.2.1" },
-  effect: "Clients that follow the spec reject the plugin when they don't recognize this version.",
-  effects: {
-    mcp: "Clients that follow the spec turn off MCP for this plugin."
-  },
-  appliesTo: "both",
-  gate: true,
-  check(ctx) {
-    if (!ctx.parsed.ok) return [];
-    if (declaredVersion(ctx.parsed.value, ctx.kind, ctx.supportedVersions) !== null)
-      return [];
-    const declared = ctx.parsed.value.$schema;
-    return [
-      {
-        path: ["$schema"],
-        current: declared,
-        ...typeof declared === "string" && SCHEMA_SHAPE.test(declared) ? { currentText: JSON.stringify(declared) } : {},
-        fix: fixFor3(declared, ctx.kind, ctx.supportedVersions)
-      }
-    ];
-  }
-};
-
 // src/rules/mcp-version-match.ts
 var mcpVersionMatch = {
   id: "mcp-version-match",
@@ -8772,22 +9001,28 @@ var pluginName = {
   check() {
     return [];
   },
-  claim(error) {
+  claim(error, ctx) {
     if (error.path.length !== 1 || error.path[0] !== "name") return void 0;
     const name = error.value;
     if (typeof name !== "string" || name === "") return void 0;
-    if (error.keyword !== "pattern" && error.keyword !== "maxLength") {
+    if (error.keyword !== "pattern" && error.keyword !== "maxLength" && error.keyword !== "not") {
       return void 0;
     }
-    const pattern = error.parentSchema?.pattern;
-    if (error.keyword === "maxLength" && typeof pattern === "string" && !new RegExp(pattern, "u").test(name)) {
-      return "drop";
+    const parent = error.parentSchema;
+    const pattern = parent?.pattern;
+    const forbidden = parent?.not;
+    if (error.keyword === "not") {
+      if (typeof pattern === "string" && !new RegExp(pattern, "u").test(name))
+        return "drop";
+    } else if (error.keyword === "maxLength") {
+      if (typeof pattern === "string" && !new RegExp(pattern, "u").test(name) || typeof forbidden?.pattern === "string" && new RegExp(forbidden.pattern, "u").test(name))
+        return "drop";
     }
     return {
       path: ["name"],
       current: name,
       ...shownName(name),
-      fix: 'use lowercase kebab-case of 1\u201364 characters (a-z, 0-9, "-" and "."), starting and ending with a letter or digit, e.g. "my-plugin"'
+      fix: ctx.specVersion === "1.1.0" ? 'use lowercase letters, digits, hyphens and periods, starting and ending with a letter or digit, without "--" or "..", e.g. "my-plugin"' : 'use lowercase kebab-case of 1\u201364 characters (a-z, 0-9, "-" and "."), starting and ending with a letter or digit, e.g. "my-plugin"'
     };
   }
 };
@@ -8824,10 +9059,11 @@ var schemaViolation = {
   id: "schema-violation",
   level: "error",
   section: "5.2",
-  sections: { mcp: "7.2.1" },
+  sections: { mcp: "7.2.1", hooks: "7.3.1" },
   effect: "Clients that follow the spec reject the plugin or skip the entry.",
   effects: {
-    mcp: "Clients that follow the spec turn off MCP or skip the server."
+    mcp: "Clients that follow the spec turn off MCP or skip the server.",
+    hooks: "Clients that follow the spec disable portable hooks for this plugin."
   },
   appliesTo: "both",
   check: () => []
@@ -8887,6 +9123,11 @@ var rules = [
   unknownField,
   extensionsType,
   extensionsNamespace,
+  hooksTopLevel,
+  hooksEvent,
+  hooksHandler,
+  hooksVersionMatch,
+  hooksContainment,
   versionSemver,
   mcpTopLevel,
   mcpVersionMatch,
@@ -9914,9 +10155,12 @@ function createRegistry(sources) {
     ajv.addSchema(source.plugin);
     ajv.addSchema(source.mcp);
     const mcpId = idOf(source.mcp);
+    const hooksId = source.hooks === void 0 ? void 0 : idOf(source.hooks);
+    if (source.hooks !== void 0) ajv.addSchema(source.hooks);
     compiled.set(version, {
       plugin: compile(ajv, idOf(source.plugin)),
       mcp: compile(ajv, mcpId),
+      ...hooksId === void 0 ? {} : { hooks: compile(ajv, hooksId) },
       servers: {
         stdio: compile(ajv, `${mcpId}#/$defs/${SERVER_DEFS.stdio}`),
         "streamable-http": compile(
@@ -9993,10 +10237,119 @@ var headings100 = [
   "Why plugin variables over relative paths in configs?",
   "Why component failures are non-fatal"
 ];
+var headings110 = [
+  "Agent Plugins Specification",
+  "Table of contents",
+  "1. Status and version",
+  "1.1 Governance model",
+  "2. Conformance language",
+  "3. Terminology",
+  "4. Plugin package model",
+  "4.1 General requirements",
+  "4.2 Standard layout",
+  "4.3 Portable assets",
+  "4.3.1 Plugin icon",
+  "5. Manifest",
+  "5.1 Location and loading",
+  "5.2 Manifest object",
+  "5.3 Required fields",
+  "5.4 Metadata fields",
+  "5.5 Plugin name constraints",
+  "5.6 Extensions field",
+  "6. Component discovery",
+  "6.1 Fixed locations",
+  "6.2 Missing locations",
+  "7. Component types",
+  "7.1 Skills",
+  "7.2 MCP servers",
+  "7.2.1 Discovery and configuration",
+  "stdio",
+  "Streamable HTTP and legacy HTTP+SSE",
+  "Transport support",
+  "7.2.2 Loading rules",
+  "7.3 Hooks",
+  "7.3.1 Discovery and configuration",
+  "7.3.2 Loading and failure isolation",
+  "7.3.3 Command execution and results",
+  "7.3.4 SessionStart",
+  "7.3.5 UserPromptSubmit",
+  "7.3.6 PreToolUse",
+  "MCP tool profile",
+  "Shell tool profile",
+  "File read tool profile",
+  "File modification tool profile",
+  "Web fetch tool profile",
+  "Web search tool profile",
+  "7.3.7 PostToolUse",
+  "MCP result",
+  "Shell result",
+  "File read result",
+  "File modification result",
+  "Web fetch result",
+  "Web search result",
+  "7.3.8 Stop",
+  "8. Extensions",
+  "8.1 Extension data",
+  "8.2 Extension directories",
+  "9. Environment variables and placeholder expansion",
+  "9.1 Subprocess environment",
+  "9.2 Placeholder expansion",
+  "10. Versioning",
+  "10.1 Specification and schema versions",
+  "10.2 Plugin versions",
+  "11. Client conformance",
+  "11.1 Minimum client requirements",
+  "11.2 Incremental adoption",
+  "11.3 Unsupported components and failures",
+  "Appendix A: Conformance Checklist",
+  "Plugin loader",
+  "Component discovery",
+  "MCP configuration",
+  "Hooks configuration",
+  "Environment and expansion",
+  "Resilience",
+  "Design Decisions",
+  "Package format",
+  "Why these component types?",
+  "Why directory-based discovery?",
+  "Why is root-level plugin.json the conformance floor?",
+  "Why a closed portable manifest?",
+  "Why separate name and displayName?",
+  "Why fixed icon filenames?",
+  "Why do schemas share the specification version?",
+  "Component execution",
+  "Why separate command and args?",
+  "Why plugin variables over relative paths in configs?",
+  "Why are component failures non-fatal?",
+  "MCP servers",
+  "Why an explicit MCP configuration format?",
+  "Why may clients support only one standard MCP transport?",
+  "Hooks",
+  "Why does each hook invocation use a fresh process?",
+  "Why are hook decisions structured results?",
+  "Why are event inputs closed for clients but open for handlers?",
+  "Why use familiar lifecycle hook names?",
+  "Why is SessionStart limited to new sessions and additional context?",
+  "Why discard additional context when a request is rejected?",
+  "Why preserve native tool data and add portable profiles?",
+  "Why does the file.read input expose only a path?",
+  "Why does file.modify use an operations array?",
+  "Why does the web.fetch input expose only one URL?",
+  "Why does the web.search input expose only queries?",
+  "Why is Stop a response boundary?",
+  "Extensions",
+  "Why extensions?",
+  "Why reverse-domain extension namespaces?",
+  "Why extensions on individual MCP servers?",
+  "Why extensions on individual hook handlers?"
+];
 
 // src/engine/spec.ts
 var SPEC_REPOSITORY = "https://github.com/agentplugins/agent-plugins-spec/blob";
-var HEADINGS = { "1.0.0": headings100 };
+var HEADINGS = {
+  "1.0.0": headings100,
+  "1.1.0": headings110
+};
 function slug(heading) {
   return heading.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 }
@@ -10015,9 +10368,11 @@ function specUrl(version, section) {
   return `${SPEC_REPOSITORY}/v${version}/spec/${version}.md#${slug(heading)}`;
 }
 function sectionLabel(url) {
+  const version = /\/v(\d+\.\d+\.\d+)\//.exec(url)?.[1] ?? "1.0.0";
+  const headings = headingsFor(version);
   const anchor = url.split("#")[1];
   if (anchor === void 0) return null;
-  const heading = headings100.find((h) => slug(h) === anchor);
+  const heading = headings.find((h) => slug(h) === anchor);
   if (heading === void 0) return null;
   const number = /^\d+(?:\.\d+)*/.exec(heading)?.[0];
   return number === void 0 ? heading : `\xA7${number}`;
@@ -10045,6 +10400,13 @@ function typeFix2(expected, value) {
 }
 var PATTERN_WORDS = {
   "^(?!.*(?:--|\\.\\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$": 'contains only lowercase letters, digits, hyphens and periods, starts and ends with a letter or digit, and has no "--" or ".."',
+  "^[a-z0-9]": "starts with a lowercase letter or digit",
+  "[^a-z0-9.-]|[.-]$|--|[.][.]": 'contains only lowercase letters, digits, hyphens and periods, does not end with a hyphen or period, and has no "--" or ".."',
+  "^\\./": 'starts with "./"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: specification placeholder written as text
+  "^\\$\\{PLUGIN_ROOT\\}/": 'starts with "${PLUGIN_ROOT}/"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: specification placeholder written as text
+  "^\\$\\{PLUGIN_DATA\\}/": 'starts with "${PLUGIN_DATA}/"',
   "^(?:\\./|\\$\\{PLUGIN_ROOT\\}(?:/|$)|\\$\\{PLUGIN_DATA\\}(?:/|$))": (
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the spec's placeholders, written as text
     'starts with "./", "${PLUGIN_ROOT}" or "${PLUGIN_DATA}"'
@@ -10122,6 +10484,21 @@ var translators = {
   maxLength(error) {
     return same(error, `use at most ${Number(error.params.limit)} characters`);
   },
+  minItems(error) {
+    return same(
+      error,
+      `use at least ${Number(error.params.limit)} item${Number(error.params.limit) === 1 ? "" : "s"}`
+    );
+  },
+  minimum(error) {
+    return same(
+      error,
+      `use a number of at least ${Number(error.params.limit)}`
+    );
+  },
+  maximum(error) {
+    return same(error, `use a number of at most ${Number(error.params.limit)}`);
+  },
   pattern(error) {
     return same(
       error,
@@ -10139,6 +10516,12 @@ var translators = {
   },
   oneOf(error) {
     return same(error, "use one of the shapes the specification allows");
+  },
+  anyOf(error) {
+    return same(
+      error,
+      "use a value in one of the forms the specification allows"
+    );
   }
 };
 
@@ -10331,10 +10714,1068 @@ var plugin_schema_default = {
   additionalProperties: false
 };
 
+// schemas/1.1.0/hooks.schema.json
+var hooks_schema_default = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+  title: "Agent Plugins Hooks Configuration",
+  description: "Machine-readable schema for hooks.json in Agent Plugins 1.1.0. The Agent Plugins specification defines additional semantic and operational requirements.",
+  type: "object",
+  properties: {
+    $schema: {
+      const: "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+      description: "Canonical identifier of the hooks configuration schema for the Agent Plugins version targeted by this document."
+    },
+    hooks: {
+      type: "object",
+      properties: {
+        SessionStart: {
+          $ref: "#/$defs/handlers"
+        },
+        UserPromptSubmit: {
+          $ref: "#/$defs/handlers"
+        },
+        Stop: {
+          $ref: "#/$defs/handlers"
+        },
+        PreToolUse: {
+          $ref: "#/$defs/handlers"
+        },
+        PostToolUse: {
+          $ref: "#/$defs/handlers"
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  required: ["$schema", "hooks"],
+  additionalProperties: false,
+  $defs: {
+    handlers: {
+      title: "Hook handlers",
+      type: "array",
+      items: {
+        $ref: "#/$defs/handler"
+      },
+      minItems: 1
+    },
+    handler: {
+      title: "Hook handler",
+      type: "object",
+      properties: {
+        command: {
+          type: "string",
+          minLength: 1,
+          description: "Executable token. Resolution rules are defined by the Agent Plugins specification."
+        },
+        args: {
+          type: "array",
+          items: {
+            type: "string"
+          }
+        },
+        extensions: {
+          $ref: "#/$defs/extensions"
+        }
+      },
+      required: ["command"],
+      additionalProperties: false
+    },
+    extensions: {
+      type: "object",
+      description: "Per-handler extension data keyed by reverse-domain namespace. Agent Plugins assigns no semantics to namespace object contents.",
+      additionalProperties: {
+        type: "object"
+      }
+    },
+    sessionStartInput: {
+      title: "SessionStart input",
+      type: "object",
+      properties: {
+        hook_event_name: {
+          const: "SessionStart"
+        },
+        session_id: {
+          type: "string",
+          minLength: 1
+        },
+        cwd: {
+          type: "string",
+          minLength: 1
+        }
+      },
+      required: ["hook_event_name", "session_id", "cwd"],
+      additionalProperties: false
+    },
+    sessionStartOutput: {
+      title: "SessionStart output",
+      type: "object",
+      properties: {
+        additional_context: {
+          type: "string",
+          minLength: 1
+        }
+      },
+      required: ["additional_context"],
+      additionalProperties: false
+    },
+    userPromptSubmitInput: {
+      title: "UserPromptSubmit input",
+      type: "object",
+      properties: {
+        hook_event_name: {
+          const: "UserPromptSubmit"
+        },
+        session_id: {
+          type: "string",
+          minLength: 1
+        },
+        cwd: {
+          type: "string",
+          minLength: 1
+        },
+        prompt: {
+          type: "string"
+        }
+      },
+      required: ["hook_event_name", "session_id", "cwd", "prompt"],
+      additionalProperties: false
+    },
+    userPromptSubmitOutput: {
+      title: "UserPromptSubmit output",
+      oneOf: [
+        {
+          type: "object",
+          properties: {
+            additional_context: {
+              type: "string",
+              minLength: 1
+            }
+          },
+          required: ["additional_context"],
+          additionalProperties: false
+        },
+        {
+          type: "object",
+          properties: {
+            decision: {
+              const: "deny"
+            },
+            reason: {
+              type: "string",
+              minLength: 1
+            }
+          },
+          required: ["decision", "reason"],
+          additionalProperties: false
+        }
+      ]
+    },
+    preToolUseInput: {
+      title: "PreToolUse input",
+      type: "object",
+      properties: {
+        hook_event_name: {
+          const: "PreToolUse"
+        },
+        session_id: {
+          type: "string",
+          minLength: 1
+        },
+        cwd: {
+          type: "string",
+          minLength: 1
+        },
+        tool_use_id: {
+          type: "string",
+          minLength: 1
+        },
+        tool_name: {
+          type: "string",
+          minLength: 1
+        },
+        tool_input: true,
+        tool_profile: {
+          $ref: "#/$defs/toolProfile"
+        }
+      },
+      required: [
+        "hook_event_name",
+        "session_id",
+        "cwd",
+        "tool_use_id",
+        "tool_name",
+        "tool_input"
+      ],
+      additionalProperties: false
+    },
+    toolProfile: {
+      title: "Portable tool profile",
+      oneOf: [
+        {
+          $ref: "#/$defs/mcpToolProfile"
+        },
+        {
+          $ref: "#/$defs/shellToolProfile"
+        },
+        {
+          $ref: "#/$defs/fileReadToolProfile"
+        },
+        {
+          $ref: "#/$defs/fileModifyToolProfile"
+        },
+        {
+          $ref: "#/$defs/webFetchToolProfile"
+        },
+        {
+          $ref: "#/$defs/webSearchToolProfile"
+        }
+      ]
+    },
+    mcpToolProfile: {
+      title: "MCP tool profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "mcp"
+        },
+        input: {
+          type: "object",
+          properties: {
+            name: {
+              type: "string"
+            },
+            arguments: {
+              type: "object"
+            }
+          },
+          required: ["name", "arguments"],
+          additionalProperties: false
+        }
+      },
+      required: ["name", "input"],
+      additionalProperties: false
+    },
+    shellToolProfile: {
+      title: "Shell tool profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "shell"
+        },
+        input: {
+          type: "object",
+          properties: {
+            command: {
+              type: "string"
+            }
+          },
+          required: ["command"],
+          additionalProperties: false
+        }
+      },
+      required: ["name", "input"],
+      additionalProperties: false
+    },
+    fileReadToolProfile: {
+      title: "File read tool profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "file.read"
+        },
+        input: {
+          type: "object",
+          properties: {
+            path: {
+              type: "string",
+              minLength: 1
+            }
+          },
+          required: ["path"],
+          additionalProperties: false
+        }
+      },
+      required: ["name", "input"],
+      additionalProperties: false
+    },
+    fileModifyToolProfile: {
+      title: "File modification tool profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "file.modify"
+        },
+        input: {
+          type: "object",
+          properties: {
+            operations: {
+              type: "array",
+              minItems: 1,
+              items: {
+                oneOf: [
+                  {
+                    $ref: "#/$defs/fileEditOperation"
+                  },
+                  {
+                    $ref: "#/$defs/fileWriteOperation"
+                  },
+                  {
+                    $ref: "#/$defs/fileDeleteOperation"
+                  },
+                  {
+                    $ref: "#/$defs/fileMoveOperation"
+                  }
+                ]
+              }
+            }
+          },
+          required: ["operations"],
+          additionalProperties: false
+        }
+      },
+      required: ["name", "input"],
+      additionalProperties: false
+    },
+    fileEditOperation: {
+      title: "File edit operation",
+      type: "object",
+      properties: {
+        kind: {
+          const: "edit"
+        },
+        path: {
+          type: "string",
+          minLength: 1
+        }
+      },
+      required: ["kind", "path"],
+      additionalProperties: false
+    },
+    fileWriteOperation: {
+      title: "File write operation",
+      type: "object",
+      properties: {
+        kind: {
+          const: "write"
+        },
+        path: {
+          type: "string",
+          minLength: 1
+        }
+      },
+      required: ["kind", "path"],
+      additionalProperties: false
+    },
+    fileDeleteOperation: {
+      title: "File delete operation",
+      type: "object",
+      properties: {
+        kind: {
+          const: "delete"
+        },
+        path: {
+          type: "string",
+          minLength: 1
+        }
+      },
+      required: ["kind", "path"],
+      additionalProperties: false
+    },
+    fileMoveOperation: {
+      title: "File move operation",
+      type: "object",
+      properties: {
+        kind: {
+          const: "move"
+        },
+        from: {
+          type: "string",
+          minLength: 1
+        },
+        to: {
+          type: "string",
+          minLength: 1
+        }
+      },
+      required: ["kind", "from", "to"],
+      additionalProperties: false
+    },
+    webFetchToolProfile: {
+      title: "Web fetch tool profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "web.fetch"
+        },
+        input: {
+          type: "object",
+          properties: {
+            url: {
+              type: "string",
+              minLength: 1
+            }
+          },
+          required: ["url"],
+          additionalProperties: false
+        }
+      },
+      required: ["name", "input"],
+      additionalProperties: false
+    },
+    webSearchToolProfile: {
+      title: "Web search tool profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "web.search"
+        },
+        input: {
+          type: "object",
+          properties: {
+            queries: {
+              type: "array",
+              minItems: 1,
+              items: {
+                type: "string"
+              }
+            }
+          },
+          required: ["queries"],
+          additionalProperties: false
+        }
+      },
+      required: ["name", "input"],
+      additionalProperties: false
+    },
+    preToolUseOutput: {
+      title: "PreToolUse output",
+      oneOf: [
+        {
+          type: "object",
+          properties: {
+            decision: {
+              const: "allow"
+            }
+          },
+          required: ["decision"],
+          additionalProperties: false
+        },
+        {
+          type: "object",
+          properties: {
+            decision: {
+              const: "deny"
+            },
+            reason: {
+              type: "string",
+              minLength: 1
+            }
+          },
+          required: ["decision", "reason"],
+          additionalProperties: false
+        }
+      ]
+    },
+    postToolUseInput: {
+      title: "PostToolUse input",
+      type: "object",
+      properties: {
+        hook_event_name: {
+          const: "PostToolUse"
+        },
+        session_id: {
+          type: "string",
+          minLength: 1
+        },
+        cwd: {
+          type: "string",
+          minLength: 1
+        },
+        tool_use_id: {
+          type: "string",
+          minLength: 1
+        },
+        tool_name: {
+          type: "string",
+          minLength: 1
+        },
+        tool_input: true,
+        tool_result: true,
+        tool_profile: {
+          $ref: "#/$defs/toolAfterProfile"
+        }
+      },
+      required: [
+        "hook_event_name",
+        "session_id",
+        "cwd",
+        "tool_use_id",
+        "tool_name",
+        "tool_input",
+        "tool_result"
+      ],
+      additionalProperties: false
+    },
+    toolAfterProfile: {
+      title: "Portable tool result profile",
+      oneOf: [
+        {
+          $ref: "#/$defs/mcpToolAfterProfile"
+        },
+        {
+          $ref: "#/$defs/shellToolAfterProfile"
+        },
+        {
+          $ref: "#/$defs/fileReadToolAfterProfile"
+        },
+        {
+          $ref: "#/$defs/fileModifyToolAfterProfile"
+        },
+        {
+          $ref: "#/$defs/webFetchToolAfterProfile"
+        },
+        {
+          $ref: "#/$defs/webSearchToolAfterProfile"
+        }
+      ]
+    },
+    mcpToolAfterProfile: {
+      title: "MCP tool result profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "mcp"
+        },
+        input: {
+          $ref: "#/$defs/mcpToolProfile/properties/input"
+        },
+        result: {
+          type: "object",
+          description: "The MCP CallToolResult object returned to the agent, as defined by the MCP protocol."
+        }
+      },
+      required: ["name", "input", "result"],
+      additionalProperties: false
+    },
+    shellToolAfterProfile: {
+      title: "Shell tool result profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "shell"
+        },
+        input: {
+          $ref: "#/$defs/shellToolProfile/properties/input"
+        },
+        result: {
+          type: "object",
+          properties: {
+            output: {
+              type: "string"
+            },
+            exit_code: {
+              type: "integer"
+            }
+          },
+          required: ["output", "exit_code"],
+          additionalProperties: false
+        }
+      },
+      required: ["name", "input", "result"],
+      additionalProperties: false
+    },
+    fileReadToolAfterProfile: {
+      title: "File read tool result profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "file.read"
+        },
+        input: {
+          $ref: "#/$defs/fileReadToolProfile/properties/input"
+        },
+        result: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                content: {
+                  type: "array",
+                  items: {
+                    oneOf: [
+                      {
+                        $ref: "#/$defs/textContent"
+                      },
+                      {
+                        $ref: "#/$defs/binaryContent"
+                      }
+                    ]
+                  }
+                }
+              },
+              required: ["content"],
+              additionalProperties: false
+            },
+            {
+              $ref: "#/$defs/toolError"
+            }
+          ]
+        }
+      },
+      required: ["name", "input", "result"],
+      additionalProperties: false
+    },
+    fileModifyToolAfterProfile: {
+      title: "File modification tool result profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "file.modify"
+        },
+        input: {
+          $ref: "#/$defs/fileModifyToolProfile/properties/input"
+        },
+        result: {
+          oneOf: [
+            {
+              type: "object",
+              additionalProperties: false
+            },
+            {
+              $ref: "#/$defs/toolError"
+            }
+          ]
+        }
+      },
+      required: ["name", "input", "result"],
+      additionalProperties: false
+    },
+    webFetchToolAfterProfile: {
+      title: "Web fetch tool result profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "web.fetch"
+        },
+        input: {
+          $ref: "#/$defs/webFetchToolProfile/properties/input"
+        },
+        result: {
+          type: "object",
+          properties: {
+            status_code: {
+              type: "integer",
+              minimum: 100,
+              maximum: 599
+            },
+            content: {
+              type: "array",
+              items: {
+                $ref: "#/$defs/textContent"
+              }
+            }
+          },
+          required: ["status_code", "content"],
+          additionalProperties: false
+        }
+      },
+      required: ["name", "input", "result"],
+      additionalProperties: false
+    },
+    webSearchToolAfterProfile: {
+      title: "Web search tool result profile",
+      type: "object",
+      properties: {
+        name: {
+          const: "web.search"
+        },
+        input: {
+          $ref: "#/$defs/webSearchToolProfile/properties/input"
+        },
+        result: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      url: {
+                        type: "string",
+                        minLength: 1
+                      },
+                      title: {
+                        type: "string"
+                      },
+                      snippet: {
+                        type: "string"
+                      }
+                    },
+                    required: ["url", "title"],
+                    additionalProperties: false
+                  }
+                }
+              },
+              required: ["items"],
+              additionalProperties: false
+            },
+            {
+              $ref: "#/$defs/toolError"
+            }
+          ]
+        }
+      },
+      required: ["name", "input", "result"],
+      additionalProperties: false
+    },
+    textContent: {
+      title: "Text content block",
+      type: "object",
+      properties: {
+        type: {
+          const: "text"
+        },
+        text: {
+          type: "string"
+        }
+      },
+      required: ["type", "text"],
+      additionalProperties: false
+    },
+    binaryContent: {
+      title: "Binary content block",
+      type: "object",
+      properties: {
+        type: {
+          const: "binary"
+        },
+        media_type: {
+          type: "string",
+          minLength: 1
+        },
+        data: {
+          type: "string",
+          contentEncoding: "base64"
+        }
+      },
+      required: ["type", "media_type", "data"],
+      additionalProperties: false
+    },
+    toolError: {
+      title: "Portable tool error",
+      type: "object",
+      properties: {
+        error: {
+          type: "string"
+        }
+      },
+      required: ["error"],
+      additionalProperties: false
+    },
+    postToolUseOutput: {
+      title: "PostToolUse output",
+      type: "object",
+      properties: {
+        additional_context: {
+          type: "string",
+          minLength: 1
+        }
+      },
+      required: ["additional_context"],
+      additionalProperties: false
+    },
+    stopInput: {
+      title: "Stop input",
+      type: "object",
+      properties: {
+        hook_event_name: {
+          const: "Stop"
+        },
+        session_id: {
+          type: "string",
+          minLength: 1
+        },
+        cwd: {
+          type: "string",
+          minLength: 1
+        },
+        continuation_active: {
+          type: "boolean"
+        }
+      },
+      required: [
+        "hook_event_name",
+        "session_id",
+        "cwd",
+        "continuation_active"
+      ],
+      additionalProperties: false
+    },
+    stopOutput: {
+      title: "Stop output",
+      type: "object",
+      properties: {
+        decision: {
+          const: "continue"
+        },
+        reason: {
+          type: "string",
+          minLength: 1
+        }
+      },
+      required: ["decision", "reason"],
+      additionalProperties: false
+    }
+  }
+};
+
+// schemas/1.1.0/mcp.schema.json
+var mcp_schema_default2 = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+  title: "Agent Plugins MCP Configuration",
+  description: "Machine-readable schema for mcp.json in Agent Plugins 1.1.0. The Agent Plugins specification defines additional semantic and operational requirements.",
+  type: "object",
+  properties: {
+    $schema: {
+      const: "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+      description: "Canonical identifier of the MCP configuration schema for the Agent Plugins version targeted by this document."
+    },
+    mcpServers: {
+      type: "object",
+      additionalProperties: {
+        $ref: "#/$defs/server"
+      }
+    }
+  },
+  required: ["$schema", "mcpServers"],
+  additionalProperties: false,
+  $defs: {
+    server: {
+      title: "MCP server",
+      oneOf: [
+        {
+          $ref: "#/$defs/stdioServer"
+        },
+        {
+          $ref: "#/$defs/streamableHttpServer"
+        },
+        {
+          $ref: "#/$defs/sseServer"
+        }
+      ]
+    },
+    stdioServer: {
+      title: "stdio MCP server",
+      type: "object",
+      properties: {
+        type: {
+          const: "stdio"
+        },
+        command: {
+          type: "string",
+          minLength: 1,
+          description: "Executable token. Resolution rules are defined by the Agent Plugins specification."
+        },
+        args: {
+          type: "array",
+          items: {
+            type: "string"
+          }
+        },
+        env: {
+          type: "object",
+          propertyNames: {
+            not: {
+              enum: ["PLUGIN_ROOT", "PLUGIN_DATA"]
+            }
+          },
+          additionalProperties: {
+            type: "string"
+          }
+        },
+        cwd: {
+          type: "string",
+          anyOf: [
+            {
+              pattern: "^\\./"
+            },
+            {
+              const: "${PLUGIN_ROOT}"
+            },
+            {
+              pattern: "^\\$\\{PLUGIN_ROOT\\}/"
+            },
+            {
+              const: "${PLUGIN_DATA}"
+            },
+            {
+              pattern: "^\\$\\{PLUGIN_DATA\\}/"
+            }
+          ],
+          description: "Plugin-relative, PLUGIN_ROOT-rooted, or PLUGIN_DATA-rooted working directory. Filesystem containment is validated separately."
+        },
+        extensions: {
+          $ref: "#/$defs/extensions"
+        }
+      },
+      required: ["type", "command"],
+      additionalProperties: false
+    },
+    streamableHttpServer: {
+      title: "Streamable HTTP MCP server",
+      type: "object",
+      properties: {
+        type: {
+          const: "streamable-http"
+        },
+        url: {
+          type: "string",
+          minLength: 1,
+          description: "MCP endpoint URL. URL semantics are defined by the Agent Plugins specification."
+        },
+        headers: {
+          $ref: "#/$defs/headers"
+        },
+        extensions: {
+          $ref: "#/$defs/extensions"
+        }
+      },
+      required: ["type", "url"],
+      additionalProperties: false
+    },
+    sseServer: {
+      title: "Legacy HTTP+SSE MCP server",
+      type: "object",
+      properties: {
+        type: {
+          const: "sse"
+        },
+        url: {
+          type: "string",
+          minLength: 1,
+          description: "MCP endpoint URL. URL semantics are defined by the Agent Plugins specification."
+        },
+        headers: {
+          $ref: "#/$defs/headers"
+        },
+        extensions: {
+          $ref: "#/$defs/extensions"
+        }
+      },
+      required: ["type", "url"],
+      additionalProperties: false
+    },
+    extensions: {
+      type: "object",
+      description: "Per-server extension data keyed by reverse-domain namespace. Agent Plugins assigns no semantics to namespace object contents.",
+      additionalProperties: {
+        type: "object"
+      }
+    },
+    headers: {
+      title: "HTTP headers",
+      type: "object",
+      additionalProperties: {
+        type: "string"
+      }
+    }
+  }
+};
+
+// schemas/1.1.0/plugin.schema.json
+var plugin_schema_default2 = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  title: "Agent Plugins Manifest",
+  description: "Machine-readable schema for plugin.json in Agent Plugins 1.1.0. The Agent Plugins specification defines additional semantic and operational requirements.",
+  $comment: "When loading a plugin, clients must report and ignore unrecognized top-level properties, then validate the remaining manifest against this schema. All other schema violations are fatal.",
+  type: "object",
+  properties: {
+    $schema: {
+      const: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+      description: "Canonical identifier of the plugin manifest schema for the Agent Plugins version targeted by this document."
+    },
+    name: {
+      type: "string",
+      minLength: 1,
+      maxLength: 64,
+      pattern: "^[a-z0-9]",
+      not: {
+        pattern: "[^a-z0-9.-]|[.-]$|--|[.][.]"
+      },
+      description: "Portable plugin name."
+    },
+    version: {
+      type: "string"
+    },
+    displayName: {
+      type: "string",
+      description: "Human-readable plugin name for presentation."
+    },
+    description: {
+      type: "string"
+    },
+    author: {
+      type: "object",
+      properties: {
+        name: {
+          type: "string"
+        },
+        email: {
+          type: "string"
+        },
+        url: {
+          type: "string"
+        }
+      },
+      additionalProperties: false
+    },
+    homepage: {
+      type: "string"
+    },
+    repository: {
+      type: "string"
+    },
+    license: {
+      type: "string"
+    },
+    privacyPolicyUrl: {
+      type: "string",
+      description: "Publisher's privacy policy URL (HTTPS recommended)."
+    },
+    termsOfServiceUrl: {
+      type: "string",
+      description: "Publisher's terms of service URL (HTTPS recommended)."
+    },
+    keywords: {
+      type: "array",
+      items: {
+        type: "string"
+      }
+    },
+    extensions: {
+      type: "object",
+      description: "Plugin extension data keyed by reverse-domain namespace. Agent Plugins assigns no semantics to namespace object contents.",
+      additionalProperties: {
+        type: "object"
+      }
+    }
+  },
+  required: ["$schema", "name"],
+  additionalProperties: false
+};
+
 // src/engine/vendored.ts
 var registry;
 function vendoredRegistry() {
-  registry ??= createRegistry({ "1.0.0": { plugin: plugin_schema_default, mcp: mcp_schema_default } });
+  registry ??= createRegistry({
+    "1.0.0": { plugin: plugin_schema_default, mcp: mcp_schema_default },
+    "1.1.0": { plugin: plugin_schema_default2, mcp: mcp_schema_default2, hooks: hooks_schema_default }
+  });
   return registry;
 }
 
@@ -10439,7 +11880,8 @@ function serverErrors(compiled, document) {
   return errors;
 }
 function schemaErrors(kind, compiled, document) {
-  const validate = kind === "plugin" ? compiled.plugin : compiled.mcp;
+  const validate = kind === "plugin" ? compiled.plugin : kind === "mcp" ? compiled.mcp : compiled.hooks;
+  if (validate === void 0) return [];
   validate(document);
   const scope = { data: document, pathPrefix: [], schemaPrefix: "#" };
   const errors = [];
@@ -10455,7 +11897,7 @@ function schemaErrors(kind, compiled, document) {
 function toFinding(rule, kind, file, version, problem, position) {
   const finding = {
     rule: rule.id,
-    level: rule.level,
+    level: problem.level ?? rule.level,
     file,
     field: fieldPath(problem.path),
     // Free text is described, not repeated: see `describeValue`.
@@ -10499,10 +11941,10 @@ function compareFindings(a, b) {
 }
 var MISSING_PLUGIN_FIX = "add plugin.json at the repository root, or set the manifests input to where your plugin lives";
 function reportUnreadable(kind, entry, newest, out) {
-  const name = kind === "plugin" ? "plugin.json" : "mcp.json";
-  let rule = kind === "plugin" ? manifestContainment : mcpComponentLocation;
+  const name = kind === "plugin" ? "plugin.json" : kind === "mcp" ? "mcp.json" : "hooks.json";
+  let rule = kind === "plugin" ? manifestContainment : kind === "hooks" ? hooksContainment : mcpComponentLocation;
   let fix = entry.unreadable === "outside-root" ? "replace the symlink with the file itself" : `make ${name} a regular file in the plugin root`;
-  if (entry.unreadable === "missing") {
+  if (entry.unreadable === "missing" && kind === "plugin") {
     rule = pluginManifestMissing;
     fix = MISSING_PLUGIN_FIX;
   }
@@ -10554,7 +11996,9 @@ function checkFile(kind, entry, registry2, rules2, sibling, out) {
     text: entry.text,
     parsed,
     specVersion: null,
-    supportedVersions: registry2.versions,
+    supportedVersions: kind === "hooks" ? registry2.versions.filter(
+      (candidate) => registry2.get(candidate)?.hooks
+    ) : registry2.versions,
     ...sibling === void 0 ? {} : { sibling }
   };
   for (const gate of rules2.filter(
@@ -10562,7 +12006,10 @@ function checkFile(kind, entry, registry2, rules2, sibling, out) {
   )) {
     const problems = gate.check(base);
     if (problems.length > 0) {
-      for (const problem of problems) emit(gate, newest, problem);
+      const declared = parsed.ok && isObject3(parsed.value) ? parsed.value.$schema : void 0;
+      const hint = typeof declared === "string" ? /\/schemas\/(\d+\.\d+\.\d+)\//.exec(declared)?.[1] : void 0;
+      const specVersion2 = (hint !== void 0 && registry2.versions.includes(hint) ? hint : sibling?.specVersion) ?? registry2.versions[registry2.versions.length - 1] ?? newest;
+      for (const problem of problems) emit(gate, specVersion2, problem);
       out.result.files.push({ file: entry.path, kind, specVersion: null });
       return;
     }
@@ -10603,6 +12050,13 @@ function inspect(input, registry2 = vendoredRegistry(), rules2 = rules) {
       specVersion: input.plugin === void 0 || !("text" in input.plugin) ? null : declaredVersionOf(input.plugin.text, "plugin", registry2.versions)
     };
     checkEntry("mcp", input.mcp, registry2, rules2, sibling, out);
+  }
+  if (input.hooks !== void 0) {
+    const sibling = {
+      present: input.plugin !== void 0,
+      specVersion: input.plugin === void 0 || !("text" in input.plugin) ? null : declaredVersionOf(input.plugin.text, "plugin", registry2.versions)
+    };
+    checkEntry("hooks", input.hooks, registry2, rules2, sibling, out);
   }
   out.result.findings.sort(compareFindings);
   out.result.paths = out.result.findings.map((f) => paths.get(f) ?? []);
@@ -11053,7 +12507,7 @@ async function track(input, out) {
       );
       writes += 2;
       out.updated.push(link(item.issue));
-    } else if (checkedByHash(input.files, item.marker)) {
+    } else if (checkedByHash(input.files, item.marker, input.plugins)) {
       if (writes + 2 > MAX_WRITES) {
         notDone += 1;
         continue;
@@ -11147,7 +12601,15 @@ async function track(input, out) {
     );
   }
 }
-function checkedByHash(files, mark) {
+function checkedByHash(files, mark, plugins) {
+  const file = files.find((f) => sha256(f.file) === mark.file);
+  if (file === void 0) return false;
+  if (mark.rule === "mcp-version-match") {
+    const owner = plugins.find((plugin2) => plugin2.mcp?.path === file.file);
+    if (owner?.plugin === void 0) return false;
+    const plugin = files.find((f) => f.file === owner.plugin?.path);
+    if (plugin?.specVersion == null || file.specVersion == null) return false;
+  }
   return files.some(
     (f) => sha256(f.file) === mark.file && wasChecked(files, f.file, mark.rule)
   );
@@ -11191,10 +12653,15 @@ async function proveRegressions(input, candidates) {
     if (mcpBefore.text !== void 0)
       previous.mcp = { path: mcpPath, text: mcpBefore.text };
     const result = engine(previous);
+    const previousPlugin = result.files.find((f) => f.file === pluginPath);
+    const previousMcp = result.files.find((f) => f.file === mcpPath);
     const failingBefore = new Set(
       result.findings.map((f, i) => fingerprint(f, result.paths[i] ?? []))
     );
     for (const candidate of group) {
+      if (candidate.finding.rule === "mcp-version-match" && (previousPlugin?.specVersion == null || previousMcp?.specVersion == null)) {
+        continue;
+      }
       const file = candidate.finding.file;
       const existed = file === pluginPath ? pluginBefore.state === "ok" : mcpBefore.state === "ok";
       if (!existed) continue;
@@ -11248,7 +12715,7 @@ function isValid(result) {
 }
 function buildReport(result, version) {
   return {
-    reportVersion: 1,
+    reportVersion: 2,
     action: { name: "agent-plugins-validate", version },
     valid: isValid(result),
     counts: countLevels(result.findings),
@@ -11475,10 +12942,14 @@ async function run(context, deps) {
         sha: context.sha,
         before: context.event.before,
         forced: context.event.forced,
-        findings: result.findings,
-        paths,
-        files: result.files,
-        plugins
+        findings: result.findings.filter(
+          (finding) => kinds.get(finding.file) !== "hooks"
+        ),
+        paths: result.findings.flatMap(
+          (finding, index) => kinds.get(finding.file) === "hooks" ? [] : [paths[index] ?? []]
+        ),
+        files: result.files.filter((file) => file.kind !== "hooks"),
+        plugins: plugins.map(({ hooks: _hooks, ...plugin }) => plugin)
       });
     } catch {
       outcome = failedOutcome();

@@ -50,7 +50,8 @@ test("the bundled engine runs", () => {
         writeFileSync(
           join(workspace, "plugin.json"),
           JSON.stringify({
-            $schema: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+            $schema:
+              "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             name: "example-plugin",
           }),
         );
@@ -77,7 +78,10 @@ test("the bundled engine runs", () => {
           $schema: "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
           hooks: { Stop: [{ command: "node" }] },
         };
-        writeFileSync(join(workspace, "hooks.json"), JSON.stringify(validHooks));
+        writeFileSync(
+          join(workspace, "hooks.json"),
+          JSON.stringify(validHooks),
+        );
         const valid = runAction("valid");
         assert.equal(valid.status, 0, valid.stderr);
         const validReport = JSON.parse(
@@ -85,14 +89,14 @@ test("the bundled engine runs", () => {
             join(runnerTemp, "agent-plugins-validate", "valid", "report.json"),
             "utf8",
           ),
-        );
+        ) as { reportVersion: number; files: { kind: string }[] };
         const validateReport = new (
           Ajv2020 as unknown as typeof Ajv2020.default
         )({ strict: false }).compile(reportSchema);
         assert.ok(validateReport(validReport));
         assert.equal(validReport.reportVersion, 2);
         assert.deepEqual(
-          validReport.files.map((file: { kind: string }) => file.kind),
+          validReport.files.map((file) => file.kind),
           ["plugin", "hooks"],
         );
 
@@ -109,7 +113,10 @@ test("the bundled engine runs", () => {
           .split("\n")
           .filter((line) => line.startsWith("::error file="));
         assert.equal(annotations.length, 1, invalid.stdout);
-        assert.match(annotations[0] ?? "", /hooks\.Stop\[1\]\.command is missing/);
+        assert.match(
+          annotations[0] ?? "",
+          /hooks\.Stop\[1\]\.command is missing/,
+        );
         assert.doesNotMatch(annotations[0] ?? "", /\bnode\b|"x"|\bargs\b/);
       } finally {
         rmSync(dir, { recursive: true, force: true });

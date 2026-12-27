@@ -1081,7 +1081,10 @@ test("reads say what could not be read: earlier versions, or the issues", async 
         assert.equal(await go(), 1);
         assert.equal(gh.issues.length, 1);
         assert.match(gh.issues[0]?.body ?? "", /`mcp-server-type`/);
-        assert.doesNotMatch(JSON.stringify(gh.issues), /hooks-handler|hooks\.json/);
+        assert.doesNotMatch(
+          JSON.stringify(gh.issues),
+          /hooks-handler|hooks\.json/,
+        );
         assert.doesNotMatch(JSON.stringify(gh.issues), /private-handler-value/);
       } finally {
         sb.cleanup();
