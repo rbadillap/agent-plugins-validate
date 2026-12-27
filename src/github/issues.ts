@@ -352,7 +352,7 @@ async function track(input: IssuesInput, out: IssuesOutcome): Promise<void> {
       );
       writes += 2;
       out.updated.push(link(item.issue));
-    } else if (checkedByHash(input.files, item.marker)) {
+    } else if (checkedByHash(input.files, item.marker, input.plugins)) {
       if (writes + 2 > MAX_WRITES) {
         notDone += 1;
         continue;
@@ -455,7 +455,19 @@ async function track(input: IssuesInput, out: IssuesOutcome): Promise<void> {
   }
 }
 
-function checkedByHash(files: readonly FileResult[], mark: Marker): boolean {
+function checkedByHash(
+  files: readonly FileResult[],
+  mark: Marker,
+  plugins: readonly PluginInput[],
+): boolean {
+  const file = files.find((f) => sha256(f.file) === mark.file);
+  if (file === undefined) return false;
+  if (mark.rule === "mcp-version-match") {
+    const owner = plugins.find((plugin) => plugin.mcp?.path === file.file);
+    if (owner?.plugin === undefined) return false;
+    const plugin = files.find((f) => f.file === owner.plugin?.path);
+    if (plugin?.specVersion == null || file.specVersion == null) return false;
+  }
   return files.some(
     (f) => sha256(f.file) === mark.file && wasChecked(files, f.file, mark.rule),
   );
@@ -488,9 +500,7 @@ async function proveRegressions(
   if (!(await client.commitExists(before))) return [];
   const engine = input.check ?? realCheck;
   // Both files of a plugin root are read at `before` and checked together, because a rule can
-  // compare them. Known gap, latent while 1.0.0 is the only supported version (`mcp-version-match`
-  // can't fail yet): when the sibling failed a gate at `before`, a rule that depends on it should
-  // count as not proven. It does not yet.
+  // compare them. Cross-file findings are proven only when both files passed version selection.
 
   const proven: Tracked[] = [];
   const roots = new Map<string, PluginInput>();
@@ -523,10 +533,19 @@ async function proveRegressions(
     if (mcpBefore.text !== undefined)
       previous.mcp = { path: mcpPath, text: mcpBefore.text };
     const result = engine(previous);
+    const previousPlugin = result.files.find((f) => f.file === pluginPath);
+    const previousMcp = result.files.find((f) => f.file === mcpPath);
     const failingBefore = new Set(
       result.findings.map((f, i) => fingerprint(f, result.paths[i] ?? [])),
     );
     for (const candidate of group) {
+      if (
+        candidate.finding.rule === "mcp-version-match" &&
+        (previousPlugin?.specVersion == null ||
+          previousMcp?.specVersion == null)
+      ) {
+        continue;
+      }
       const file = candidate.finding.file;
       const existed =
         file === pluginPath

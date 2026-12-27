@@ -20,18 +20,28 @@ export const extensionsType: Rule = {
     const extensionsPath =
       ctx.kind === "plugin"
         ? error.path[0] === "extensions"
-        : error.path[0] === "mcpServers" && error.path[2] === "extensions";
+        : ctx.kind === "mcp"
+          ? error.path[0] === "mcpServers" && error.path[2] === "extensions"
+          : error.path[0] === "hooks" && error.path[3] === "extensions";
     if (error.keyword !== "type" || !extensionsPath) {
       return undefined;
     }
     const relativeLength =
-      ctx.kind === "plugin" ? error.path.length : error.path.length - 2;
+      ctx.kind === "plugin"
+        ? error.path.length
+        : ctx.kind === "mcp"
+          ? error.path.length - 2
+          : error.path.length - 3;
     if (relativeLength === 1) {
       return {
         path: error.path,
         current: error.value,
         fix: 'use an object keyed by namespace, e.g. {"com.example.client": {}}',
-        ...(ctx.specVersion === "1.1.0" ? { level: "error" as const } : {}),
+        ...(ctx.kind === "hooks"
+          ? { level: "warning" as const }
+          : ctx.specVersion === "1.1.0"
+            ? { level: "error" as const }
+            : {}),
       };
     }
     if (relativeLength === 2) {
@@ -39,7 +49,11 @@ export const extensionsType: Rule = {
         path: error.path,
         current: error.value,
         fix: "use an object, e.g. {}",
-        ...(ctx.specVersion === "1.1.0" ? { level: "error" as const } : {}),
+        ...(ctx.kind === "hooks"
+          ? { level: "warning" as const }
+          : ctx.specVersion === "1.1.0"
+            ? { level: "error" as const }
+            : {}),
       };
     }
     return undefined;

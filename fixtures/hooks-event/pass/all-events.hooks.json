@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+  "hooks": {
+    "SessionStart": [{"command": "node"}],
+    "UserPromptSubmit": [{"command": "node"}],
+    "PreToolUse": [{"command": "node"}],
+    "PostToolUse": [{"command": "node"}],
+    "Stop": [{"command": "node"}]
+  }
+}

@@ -36,6 +36,18 @@ export const extensionsNamespace: Rule = {
           });
         }
       }
+    } else if (ctx.kind === "hooks" && isObject(ctx.parsed.value.hooks)) {
+      for (const [event, handlers] of Object.entries(ctx.parsed.value.hooks)) {
+        if (!Array.isArray(handlers)) continue;
+        handlers.forEach((handler, index) => {
+          if (isObject(handler)) {
+            extensionsByPath.push({
+              path: ["hooks", event, index, "extensions"],
+              value: handler.extensions,
+            });
+          }
+        });
+      }
     }
     return extensionsByPath.flatMap(({ path, value }) => {
       if (!isObject(value)) return [];

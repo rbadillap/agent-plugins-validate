@@ -1,0 +1,12 @@
+[
+  {
+    "rule": "hooks-top-level",
+    "level": "error",
+    "file": "hooks.json",
+    "field": "native",
+    "current": "true",
+    "fix": "remove fields other than \"$schema\" and \"hooks\"",
+    "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#731-discovery-and-configuration",
+    "line": 4
+  }
+]

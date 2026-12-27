@@ -1,4 +1,5 @@
 import type { ErrorObject } from "ajv/dist/2020.js";
+import { hooksContainment } from "../rules/hooks-containment.ts";
 import {
   rules as allRules,
   ruleSection,
@@ -278,12 +279,16 @@ function reportUnreadable(
         ? "mcp.json"
         : "hooks.json";
   let rule: Rule =
-    kind === "plugin" ? manifestContainment : mcpComponentLocation;
+    kind === "plugin"
+      ? manifestContainment
+      : kind === "hooks"
+        ? hooksContainment
+        : mcpComponentLocation;
   let fix =
     entry.unreadable === "outside-root"
       ? "replace the symlink with the file itself"
       : `make ${name} a regular file in the plugin root`;
-  if (entry.unreadable === "missing") {
+  if (entry.unreadable === "missing" && kind === "plugin") {
     rule = pluginManifestMissing;
     fix = MISSING_PLUGIN_FIX;
   }

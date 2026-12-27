@@ -546,3 +546,82 @@ test("a very large match set fails with manifests-too-many", async () => {
     sb.cleanup();
   }
 });
+
+test("root hooks.json is optional and nested client-native hooks.json is ignored by broad globs", async () => {
+  const sb = sandbox();
+  try {
+    put(sb.repo, "plugins/a/plugin.json", PLUGIN);
+    put(
+      sb.repo,
+      "plugins/a/hooks.json",
+      JSON.stringify({
+        $schema: canonicalSchema("1.1.0", "hooks"),
+        hooks: {},
+      }),
+    );
+    put(sb.repo, "plugins/a/.client/hooks.json", '{"native":true}');
+    const result = await run(sb.repo, "**/*.json");
+    assert.equal(result.plugins.length, 1);
+    assert.equal(result.plugins[0]?.root, "plugins/a");
+    assert.equal(result.plugins[0]?.hooks?.path, "plugins/a/hooks.json");
+    assert.ok("text" in (result.plugins[0]?.hooks ?? {}));
+  } finally {
+    sb.cleanup();
+  }
+});
+
+test("hooks.json is not discovered without its plugin.json sibling", async () => {
+  const sb = sandbox();
+  try {
+    put(sb.repo, "mcp.json", MCP);
+    put(sb.repo, "hooks.json", '{"hooks":{}}');
+    const result = await run(sb.repo, "mcp.json");
+    assert.equal(result.plugins.length, 1);
+    assert.equal(result.plugins[0]?.hooks, undefined);
+  } finally {
+    sb.cleanup();
+  }
+});
+
+test("an external root hooks.json symlink is rejected without reading its target", async () => {
+  const sb = sandbox();
+  try {
+    put(sb.repo, "plugin.json", PLUGIN);
+    put(sb.outside, "hooks.json", '{"command":"secret external content"}');
+    symlinkSync(
+      path.join(sb.outside, "hooks.json"),
+      path.join(sb.repo, "hooks.json"),
+    );
+    const result = await run(sb.repo, "plugin.json");
+    const hooks = result.plugins[0]?.hooks;
+    assert.ok(hooks && "unreadable" in hooks);
+    assert.equal(hooks.unreadable, "outside-root");
+    assert.ok(!JSON.stringify(result).includes("secret external content"));
+    assert.equal(
+      findings(result.plugins).find((finding) => finding.file === "hooks.json")
+        ?.rule,
+      "hooks-containment",
+    );
+  } finally {
+    sb.cleanup();
+  }
+});
+
+test("an oversized root hooks.json fails within the existing file cap", async () => {
+  const sb = sandbox();
+  try {
+    put(sb.repo, "plugin.json", PLUGIN);
+    put(sb.repo, "hooks.json", "x".repeat(1024 * 1024 + 1));
+    const result = await run(sb.repo, "plugin.json");
+    assert.deepEqual(result.configErrors, [
+      {
+        id: "manifest-too-large",
+        message:
+          "hooks.json is larger than 1 MiB; manifests are small JSON files, so check that this is the right file",
+      },
+    ]);
+    assert.equal(result.plugins[0]?.hooks, undefined);
+  } finally {
+    sb.cleanup();
+  }
+});

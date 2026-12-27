@@ -11,10 +11,12 @@ export const schemaViolation: Rule = {
   id: "schema-violation",
   level: "error",
   section: "5.2",
-  sections: { mcp: "7.2.1" },
+  sections: { mcp: "7.2.1", hooks: "7.3.1" },
   effect: "Clients that follow the spec reject the plugin or skip the entry.",
   effects: {
     mcp: "Clients that follow the spec turn off MCP or skip the server.",
+    hooks:
+      "Clients that follow the spec disable portable hooks for this plugin.",
   },
   appliesTo: "both",
   check: () => [],
