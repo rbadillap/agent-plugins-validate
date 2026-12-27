@@ -377,11 +377,13 @@ function checkFile(
           ? /\/schemas\/(\d+\.\d+\.\d+)\//.exec(declared)?.[1]
           : undefined;
       const specVersion =
-        (hint !== undefined && registry.versions.includes(hint)
-          ? hint
-          : sibling?.specVersion) ??
-        registry.versions[registry.versions.length - 1] ??
-        newest;
+        kind === "hooks"
+          ? (base.supportedVersions[0] ?? newest)
+          : ((hint !== undefined && registry.versions.includes(hint)
+              ? hint
+              : sibling?.specVersion) ??
+            registry.versions[registry.versions.length - 1] ??
+            newest);
       for (const problem of problems) emit(gate, specVersion, problem);
       out.result.files.push({ file: entry.path, kind, specVersion: null });
       return;

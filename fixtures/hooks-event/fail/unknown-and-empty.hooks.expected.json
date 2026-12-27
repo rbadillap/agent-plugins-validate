@@ -1,7 +1,7 @@
 [
   {
     "rule": "hooks-event",
-    "level": "warning",
+    "level": "error",
     "file": "hooks.json",
     "field": "hooks.SessionStart",
     "current": "array (0 items)",
@@ -11,7 +11,7 @@
   },
   {
     "rule": "hooks-event",
-    "level": "warning",
+    "level": "error",
     "file": "hooks.json",
     "field": "hooks.UnknownEvent",
     "current": "array (1 items)",

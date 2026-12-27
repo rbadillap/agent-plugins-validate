@@ -34,7 +34,7 @@ Each finding carries its `rule`, so you can look it up here. The format of a fin
 | `mcp-headers` | error | header names and values are valid, and no name is repeated in another case | Streamable HTTP and legacy HTTP+SSE |
 | `plugin-manifest-missing` | error | a `plugin.json` sits next to the `mcp.json` | §4.1 |
 | `mcp-component-location` | error | the file resolves inside the plugin root and is a regular file | §6.2 |
-| `extensions-type` | warning | 1.1.0 per-server extension data has the expected object shape | §8.1 |
+| `extensions-type` | error | 1.1.0 per-server extension data has the expected object shape | §8.1 |
 | `extensions-namespace` | warning | 1.1.0 per-server extension keys are reverse-domain names | §8.1 |
 
 ## `hooks.json` (Agent Plugins 1.1.0)
@@ -42,11 +42,11 @@ Each finding carries its `rule`, so you can look it up here. The format of a fin
 | Rule | Level | What it checks | Spec |
 |---|---|---|---|
 | `hooks-top-level` | error | the closed top-level shape and required `hooks` object | §7.3.1 |
-| `hooks-event` | warning | defined event names and nonempty handler arrays | §7.3.2 |
+| `hooks-event` | error | defined event names and nonempty handler arrays | §7.3.2 |
 | `hooks-handler` | error | closed handler shape, command, arguments and path containment | §7.3.3 |
 | `hooks-version-match` | error | hooks and plugin target the same spec version | §7.3.2 |
 | `hooks-containment` | error | `hooks.json` is contained in the plugin root and is a regular file | §7.3.2 |
-| `extensions-type` | warning | per-handler extension data has the expected object shape | §8.1 |
+| `extensions-type` | error | per-handler extension data has the expected object shape | §8.1 |
 | `extensions-namespace` | warning | per-handler extension keys are reverse-domain names | §8.1 |
 
 ## Both files

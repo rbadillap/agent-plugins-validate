@@ -115,6 +115,8 @@ export interface Rule {
   effect: string;
   /** Overrides `effect` for one kind of file. */
   effects?: Partial<Record<FileKind, string>>;
+  /** Overrides the consequence when a version-dependent finding is an error. */
+  errorEffects?: Partial<Record<FileKind, string>>;
   appliesTo: FileKind | "both";
   /** A gate runs before the schema and stops the checks of that file when it finds a problem. */
   gate?: true;

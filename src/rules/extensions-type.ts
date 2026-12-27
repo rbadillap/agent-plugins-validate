@@ -12,6 +12,11 @@ export const extensionsType: Rule = {
   section: "8.1",
   effect:
     "Clients that follow the spec report this field, ignore it and keep loading the plugin.",
+  errorEffects: {
+    plugin: "Clients that follow the spec reject the plugin.",
+    mcp: "Clients that follow the spec skip this server.",
+    hooks: "Clients that follow the spec skip this handler.",
+  },
   appliesTo: "both",
   check(): Problem[] {
     return [];
@@ -37,11 +42,7 @@ export const extensionsType: Rule = {
         path: error.path,
         current: error.value,
         fix: 'use an object keyed by namespace, e.g. {"com.example.client": {}}',
-        ...(ctx.kind === "hooks"
-          ? { level: "warning" as const }
-          : ctx.specVersion === "1.1.0"
-            ? { level: "error" as const }
-            : {}),
+        ...(ctx.specVersion === "1.1.0" ? { level: "error" as const } : {}),
       };
     }
     if (relativeLength === 2) {
@@ -49,11 +50,7 @@ export const extensionsType: Rule = {
         path: error.path,
         current: error.value,
         fix: "use an object, e.g. {}",
-        ...(ctx.kind === "hooks"
-          ? { level: "warning" as const }
-          : ctx.specVersion === "1.1.0"
-            ? { level: "error" as const }
-            : {}),
+        ...(ctx.specVersion === "1.1.0" ? { level: "error" as const } : {}),
       };
     }
     return undefined;

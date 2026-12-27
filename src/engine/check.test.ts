@@ -11,6 +11,94 @@ const gatesOnly = rules.filter((rule) => rule.gate);
 
 const fixtures = loadFixtures();
 
+test("hooks gates use a supported hooks spec independently of the plugin version", () => {
+  for (const [version, text, rule, section] of [
+    ["1.0.0", "{", "json-syntax", "#732-"],
+    ["1.0.0", "{}", "schema-version", "#731-"],
+    [
+      "1.1.0",
+      JSON.stringify({ $schema: canonicalSchema("1.0.0", "hooks"), hooks: {} }),
+      "schema-version",
+      "#731-",
+    ],
+  ] as const) {
+    const result = check({
+      root: "",
+      plugin: {
+        path: "plugin.json",
+        text: JSON.stringify({
+          $schema: canonicalSchema(version, "plugin"),
+          name: "a",
+        }),
+      },
+      mcp: {
+        path: "mcp.json",
+        text: JSON.stringify({
+          $schema: canonicalSchema(version, "mcp"),
+          mcpServers: {},
+        }),
+      },
+      hooks: { path: "hooks.json", text },
+    });
+    assert.equal(result.findings.length, 1, text);
+    assert.equal(result.findings[0]?.rule, rule);
+    assert.equal(result.findings[0]?.level, "error");
+    assert.equal(result.findings[0]?.file, "hooks.json");
+    assert.ok(
+      result.findings[0]?.spec.includes(`/v1.1.0/spec/1.1.0.md${section}`),
+    );
+  }
+});
+
+test("invalid hooks event and handler extensions are isolated errors", () => {
+  for (const [hooks, fields] of [
+    [
+      {
+        SessionStart: [{ command: "node" }, { args: ["x"] }],
+        Stop: [{ command: "node" }],
+        UnknownEvent: [{ command: "node" }],
+      },
+      ["hooks.SessionStart[1].command", "hooks.UnknownEvent"],
+    ],
+    [
+      { Stop: [{ command: "node", extensions: false }] },
+      ["hooks.Stop[0].extensions"],
+    ],
+    [
+      { Stop: [{ command: "node", extensions: { "com.example": false } }] },
+      ["hooks.Stop[0].extensions.com.example"],
+    ],
+    [{ Stop: [] }, ["hooks.Stop"]],
+    [{ Stop: 1 }, ["hooks.Stop"]],
+  ] as const) {
+    const result = inspect({
+      root: "",
+      plugin: {
+        path: "plugin.json",
+        text: JSON.stringify({
+          $schema: canonicalSchema("1.1.0", "plugin"),
+          name: "a",
+        }),
+      },
+      hooks: {
+        path: "hooks.json",
+        text: JSON.stringify({
+          $schema: canonicalSchema("1.1.0", "hooks"),
+          hooks,
+        }),
+      },
+    });
+    assert.deepEqual(
+      result.result.findings.map((finding) => finding.field).sort(),
+      [...fields].sort(),
+    );
+    assert.ok(
+      result.result.findings.every((finding) => finding.level === "error"),
+    );
+    assert.ok(result.claims.every(({ claimedBy }) => claimedBy.length === 1));
+  }
+});
+
 test("there are pass and fail fixtures", () => {
   assert.ok(fixtures.pass.length > 0);
   assert.ok(fixtures.fail.length > 0);

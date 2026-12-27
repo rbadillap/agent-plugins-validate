@@ -65,6 +65,8 @@ export const schemaVersion: Rule = {
     "Clients that follow the spec reject the plugin when they don't recognize this version.",
   effects: {
     mcp: "Clients that follow the spec turn off MCP for this plugin.",
+    hooks:
+      "Clients that follow the spec disable portable hooks for this plugin.",
   },
   appliesTo: "both",
   gate: true,

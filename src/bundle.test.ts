@@ -32,6 +32,186 @@ test("the bundled engine runs", () => {
       },
     });
 
+    test("the bundled Action isolates hooks gates and reports component-specific consequences", () => {
+      const dir = mkdtempSync(join(tmpdir(), "apv-hook-gates-"));
+      try {
+        const workspace = join(dir, "workspace");
+        const runnerTemp = join(dir, "temp");
+        const bundle = join(root, "dist/index.js");
+        mkdirSync(workspace);
+        mkdirSync(runnerTemp);
+        const schema = (version: string, kind: string) =>
+          `https://agent-plugins.org/schemas/${version}/${kind}.schema.json`;
+        const scenarios = [
+          {
+            pluginVersion: "1.0.0",
+            hooks: "{",
+            rule: "json-syntax",
+            consequence: /disable portable hooks/,
+            field: "(root)",
+          },
+          {
+            pluginVersion: "1.0.0",
+            hooks: "{}",
+            rule: "schema-version",
+            consequence: /disable portable hooks/,
+            field: "$schema",
+          },
+          {
+            pluginVersion: "1.1.0",
+            hooks: JSON.stringify({
+              $schema: schema("1.0.0", "hooks"),
+              hooks: {},
+            }),
+            rule: "schema-version",
+            consequence: /disable portable hooks/,
+            field: "$schema",
+          },
+          {
+            pluginVersion: "1.1.0",
+            hooks: JSON.stringify({
+              $schema: schema("1.1.0", "hooks"),
+              hooks: { Stop: [{ command: "node", extensions: false }] },
+            }),
+            rule: "extensions-type",
+            consequence: /skip this handler/,
+            field: "hooks.Stop[0].extensions",
+          },
+          {
+            pluginVersion: "1.1.0",
+            hooks: JSON.stringify({
+              $schema: schema("1.1.0", "hooks"),
+              hooks: {
+                Stop: [
+                  { command: "node", extensions: { "com.example": false } },
+                ],
+              },
+            }),
+            rule: "extensions-type",
+            consequence: /skip this handler/,
+            field: "hooks.Stop[0].extensions.com.example",
+          },
+        ];
+        for (const [index, scenario] of scenarios.entries()) {
+          writeFileSync(
+            join(workspace, "plugin.json"),
+            JSON.stringify({
+              $schema: schema(scenario.pluginVersion, "plugin"),
+              name: "a",
+            }),
+          );
+          writeFileSync(
+            join(workspace, "mcp.json"),
+            JSON.stringify({
+              $schema: schema(scenario.pluginVersion, "mcp"),
+              mcpServers: {},
+            }),
+          );
+          writeFileSync(join(workspace, "hooks.json"), scenario.hooks);
+          const step = `case${index}`;
+          const run = spawnSync(process.execPath, [bundle], {
+            cwd: workspace,
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              INPUT_MANIFESTS: "plugin.json",
+              "INPUT_OPEN-ISSUES": "false",
+              GITHUB_WORKSPACE: workspace,
+              RUNNER_TEMP: runnerTemp,
+              GITHUB_ACTION: step,
+              GITHUB_EVENT_NAME: "pull_request",
+            },
+          });
+          assert.equal(run.status, 1, run.stderr);
+          const report = JSON.parse(
+            readFileSync(
+              join(runnerTemp, "agent-plugins-validate", step, "report.json"),
+              "utf8",
+            ),
+          ) as {
+            findings: { rule: string; field: string; level: string }[];
+            files: { kind: string; status: string }[];
+          };
+          assert.equal(report.findings.length, 1, scenario.hooks);
+          assert.equal(report.findings[0]?.rule, scenario.rule);
+          assert.equal(report.findings[0]?.field, scenario.field);
+          assert.equal(report.findings[0]?.level, "error");
+          assert.deepEqual(
+            report.files.map((file) => [file.kind, file.status]),
+            [
+              ["plugin", "pass"],
+              ["mcp", "pass"],
+              ["hooks", "fail"],
+            ],
+          );
+          const annotations = run.stdout
+            .split("\n")
+            .filter((line) => line.startsWith("::error file="));
+          assert.equal(annotations.length, 1, run.stdout);
+          assert.match(annotations[0] ?? "", scenario.consequence);
+          assert.doesNotMatch(
+            annotations[0] ?? "",
+            /reject the plugin|turn off MCP/,
+          );
+        }
+        writeFileSync(
+          join(workspace, "plugin.json"),
+          JSON.stringify({ $schema: schema("1.1.0", "plugin"), name: "a" }),
+        );
+        writeFileSync(
+          join(workspace, "mcp.json"),
+          JSON.stringify({ $schema: schema("1.1.0", "mcp"), mcpServers: {} }),
+        );
+        writeFileSync(
+          join(workspace, "hooks.json"),
+          JSON.stringify({
+            $schema: schema("1.1.0", "hooks"),
+            hooks: {
+              SessionStart: [{ command: "node" }, { args: ["x"] }],
+              Stop: [{ command: "node" }],
+              UnknownEvent: [{ command: "node" }],
+            },
+          }),
+        );
+        const mixed = spawnSync(process.execPath, [bundle], {
+          cwd: workspace,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            INPUT_MANIFESTS: "plugin.json",
+            "INPUT_OPEN-ISSUES": "false",
+            GITHUB_WORKSPACE: workspace,
+            RUNNER_TEMP: runnerTemp,
+            GITHUB_ACTION: "mixed",
+            GITHUB_EVENT_NAME: "pull_request",
+          },
+        });
+        assert.equal(mixed.status, 1, mixed.stderr);
+        const mixedReport = JSON.parse(
+          readFileSync(
+            join(runnerTemp, "agent-plugins-validate", "mixed", "report.json"),
+            "utf8",
+          ),
+        ) as {
+          findings: { field: string; level: string }[];
+        };
+        assert.deepEqual(
+          mixedReport.findings.map(({ field }) => field).sort(),
+          ["hooks.SessionStart[1].command", "hooks.UnknownEvent"],
+        );
+        assert.ok(mixedReport.findings.every(({ level }) => level === "error"));
+        assert.equal(
+          mixed.stdout
+            .split("\n")
+            .filter((line) => line.startsWith("::error file=hooks.json"))
+            .length,
+          2,
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     test("the bundled Action writes a v2 hooks report and isolates handler errors", () => {
       const dir = mkdtempSync(join(tmpdir(), "apv-action-bundle-"));
       try {

@@ -7966,6 +7966,11 @@ var extensionsType = {
   level: "warning",
   section: "8.1",
   effect: "Clients that follow the spec report this field, ignore it and keep loading the plugin.",
+  errorEffects: {
+    plugin: "Clients that follow the spec reject the plugin.",
+    mcp: "Clients that follow the spec skip this server.",
+    hooks: "Clients that follow the spec skip this handler."
+  },
   appliesTo: "both",
   check() {
     return [];
@@ -7981,7 +7986,7 @@ var extensionsType = {
         path: error.path,
         current: error.value,
         fix: 'use an object keyed by namespace, e.g. {"com.example.client": {}}',
-        ...ctx.kind === "hooks" ? { level: "warning" } : ctx.specVersion === "1.1.0" ? { level: "error" } : {}
+        ...ctx.specVersion === "1.1.0" ? { level: "error" } : {}
       };
     }
     if (relativeLength === 2) {
@@ -7989,7 +7994,7 @@ var extensionsType = {
         path: error.path,
         current: error.value,
         fix: "use an object, e.g. {}",
-        ...ctx.kind === "hooks" ? { level: "warning" } : ctx.specVersion === "1.1.0" ? { level: "error" } : {}
+        ...ctx.specVersion === "1.1.0" ? { level: "error" } : {}
       };
     }
     return void 0;
@@ -8066,7 +8071,7 @@ var EVENTS = [
 ];
 var hooksEvent = {
   id: "hooks-event",
-  level: "warning",
+  level: "error",
   section: "7.3.2",
   effect: "Clients that follow the spec skip this hook event and continue loading other events.",
   appliesTo: "hooks",
@@ -8421,7 +8426,8 @@ var schemaVersion = {
   sections: { mcp: "7.2.1", hooks: "7.3.1" },
   effect: "Clients that follow the spec reject the plugin when they don't recognize this version.",
   effects: {
-    mcp: "Clients that follow the spec turn off MCP for this plugin."
+    mcp: "Clients that follow the spec turn off MCP for this plugin.",
+    hooks: "Clients that follow the spec disable portable hooks for this plugin."
   },
   appliesTo: "both",
   gate: true,
@@ -8479,7 +8485,8 @@ var jsonSyntax = {
   sections: { mcp: "7.2.2", hooks: "7.3.2" },
   effect: "Clients that follow the spec reject the plugin and load none of its components.",
   effects: {
-    mcp: "Clients that follow the spec turn off MCP for this plugin."
+    mcp: "Clients that follow the spec turn off MCP for this plugin.",
+    hooks: "Clients that follow the spec disable portable hooks for this plugin."
   },
   appliesTo: "both",
   gate: true,
@@ -9150,8 +9157,8 @@ function ruleById(id) {
 function ruleSection(rule, kind) {
   return rule.sections?.[kind] ?? rule.section;
 }
-function ruleEffect(rule, kind) {
-  return rule.effects?.[kind] ?? rule.effect;
+function ruleEffect(rule, kind, level) {
+  return (level === "error" ? rule.errorEffects?.[kind] : void 0) ?? rule.effects?.[kind] ?? rule.effect;
 }
 
 // node_modules/jsonc-parser/lib/esm/impl/scanner.js
@@ -12008,7 +12015,7 @@ function checkFile(kind, entry, registry2, rules2, sibling, out) {
     if (problems.length > 0) {
       const declared = parsed.ok && isObject3(parsed.value) ? parsed.value.$schema : void 0;
       const hint = typeof declared === "string" ? /\/schemas\/(\d+\.\d+\.\d+)\//.exec(declared)?.[1] : void 0;
-      const specVersion2 = (hint !== void 0 && registry2.versions.includes(hint) ? hint : sibling?.specVersion) ?? registry2.versions[registry2.versions.length - 1] ?? newest;
+      const specVersion2 = kind === "hooks" ? base.supportedVersions[0] ?? newest : (hint !== void 0 && registry2.versions.includes(hint) ? hint : sibling?.specVersion) ?? registry2.versions[registry2.versions.length - 1] ?? newest;
       for (const problem of problems) emit(gate, specVersion2, problem);
       out.result.files.push({ file: entry.path, kind, specVersion: null });
       return;
@@ -12693,7 +12700,7 @@ function annotationMessage(finding, kind) {
   const label = sectionLabel(finding.spec);
   const spec = label === null ? finding.spec : `${label} ${finding.spec}`;
   return `${subject} ${sentence(finding.fix)}
-${sentence(ruleEffect(rule, kind))} Spec: ${spec}`;
+${sentence(ruleEffect(rule, kind, finding.level))} Spec: ${spec}`;
 }
 function annotation(finding, kind) {
   const properties = [`file=${escapeProperty(finding.file)}`];

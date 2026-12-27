@@ -36,6 +36,65 @@ const HOOKS_1_1 = JSON.stringify({
 const sandbox = createSandbox;
 type Sandbox = ReturnType<typeof createSandbox>;
 
+test("1.1 extension findings annotate the rejected component", async () => {
+  for (const [kind, consequence] of [
+    ["plugin", /reject the plugin/],
+    ["mcp", /skip this server/],
+    ["hooks", /skip this handler/],
+  ] as const) {
+    const sb = sandbox();
+    try {
+      put(
+        sb,
+        "plugin.json",
+        JSON.stringify({
+          $schema: canonicalSchema("1.1.0", "plugin"),
+          name: "a",
+          ...(kind === "plugin" ? { extensions: false } : {}),
+        }),
+      );
+      if (kind === "mcp") {
+        put(
+          sb,
+          "mcp.json",
+          JSON.stringify({
+            $schema: canonicalSchema("1.1.0", "mcp"),
+            mcpServers: {
+              server: { type: "stdio", command: "node", extensions: false },
+            },
+          }),
+        );
+      }
+      if (kind === "hooks") {
+        put(
+          sb,
+          "hooks.json",
+          JSON.stringify({
+            $schema: canonicalSchema("1.1.0", "hooks"),
+            hooks: { Stop: [{ command: "node", extensions: false }] },
+          }),
+        );
+      }
+      assert.equal(
+        await run(sb.context({ manifests: "plugin.json" }), { io: sb.io }),
+        1,
+      );
+      const annotations = sb.out
+        .join("")
+        .split("\n")
+        .filter((line) => line.startsWith("::error file="));
+      assert.equal(annotations.length, 1, kind);
+      assert.match(annotations[0] ?? "", consequence);
+      assert.doesNotMatch(
+        annotations[0] ?? "",
+        /ignore it and keep loading the plugin/,
+      );
+    } finally {
+      sb.cleanup();
+    }
+  }
+});
+
 function put(sb: Sandbox, file: string, text: string): void {
   sb.put(file, text);
 }

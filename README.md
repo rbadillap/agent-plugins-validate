@@ -70,7 +70,7 @@ Every rule cites a section of the spec. The most common ones, by file:
 | `mcp.json` | `mcp-server-fields` | error | each server has the fields of its type |
 | `mcp.json` | `mcp-url` | error | `url` is an absolute `http` or `https` URL, without credentials |
 | `mcp.json` | `mcp-env-name` | warning | no `env` name with `=` in it |
-| `hooks.json` (1.1.0) | `hooks-event` | warning | hook event names and nonempty handler lists are supported |
+| `hooks.json` (1.1.0) | `hooks-event` | error | hook event names and nonempty handler lists are supported |
 | `hooks.json` (1.1.0) | `hooks-handler` | error | each handler has valid command, arguments and extension fields |
 | both | `json-syntax` | error | the file is valid JSON |
 | both | `schema-version` | error | `$schema` names a supported version |

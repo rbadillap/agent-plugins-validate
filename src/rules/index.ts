@@ -1,4 +1,4 @@
-import type { FileKind, Rule } from "../engine/types.ts";
+import type { FileKind, Level, Rule } from "../engine/types.ts";
 import { extensionsNamespace } from "./extensions-namespace.ts";
 import { extensionsType } from "./extensions-type.ts";
 import { fieldType } from "./field-type.ts";
@@ -71,6 +71,10 @@ export function ruleSection(rule: Rule, kind: FileKind): string {
   return rule.sections?.[kind] ?? rule.section;
 }
 
-export function ruleEffect(rule: Rule, kind: FileKind): string {
-  return rule.effects?.[kind] ?? rule.effect;
+export function ruleEffect(rule: Rule, kind: FileKind, level?: Level): string {
+  return (
+    (level === "error" ? rule.errorEffects?.[kind] : undefined) ??
+    rule.effects?.[kind] ??
+    rule.effect
+  );
 }

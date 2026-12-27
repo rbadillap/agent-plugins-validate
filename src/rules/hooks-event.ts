@@ -10,7 +10,7 @@ const EVENTS = [
 
 export const hooksEvent: Rule = {
   id: "hooks-event",
-  level: "warning",
+  level: "error",
   section: "7.3.2",
   effect:
     "Clients that follow the spec skip this hook event and continue loading other events.",
