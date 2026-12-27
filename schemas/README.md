@@ -6,6 +6,7 @@ Each folder holds the official Agent Plugins JSON Schemas for one released versi
 schemas/<version>/
 ├── plugin.schema.json
 ├── mcp.schema.json
+├── hooks.schema.json (when defined by that version)
 ├── SHA256SUMS
 ├── LICENSE
 └── NOTICE.md
@@ -18,7 +19,7 @@ schemas/<version>/
 Release tags only. Never fetch from a branch, and never vendor a draft version.
 
 1. Fetch the schemas from the spec repository ([agentplugins/agent-plugins-spec](https://github.com/agentplugins/agent-plugins-spec)) at the release tag, `schemas/<version>/`. Also copy `LICENSES/Apache-2.0.txt` from the same tag as `LICENSE`.
-2. Create `schemas/<version>/` with the files above. Each schema's `$id` must be `https://agent-plugins.org/schemas/<version>/<file>`; a test checks it.
+2. Create `schemas/<version>/` with the schemas published for that version. Each schema's `$id` must be `https://agent-plugins.org/schemas/<version>/<file>`; a test checks it.
 3. Write `SHA256SUMS` in `shasum -a 256` format, one line per schema.
 4. Write `NOTICE.md` with the source, tag, commit, date fetched and license.
 5. In the PR, state the tag, the commit and the date.

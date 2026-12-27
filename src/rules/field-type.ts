@@ -7,6 +7,9 @@ const STRING_FIELDS = [
   "homepage",
   "repository",
   "license",
+  "displayName",
+  "privacyPolicyUrl",
+  "termsOfServiceUrl",
 ];
 const AUTHOR_FIELDS = ["name", "email", "url"];
 

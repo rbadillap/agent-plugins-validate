@@ -181,7 +181,13 @@ function schemaErrors(
   compiled: CompiledSchemas,
   document: unknown,
 ): SchemaError[] {
-  const validate = kind === "plugin" ? compiled.plugin : compiled.mcp;
+  const validate =
+    kind === "plugin"
+      ? compiled.plugin
+      : kind === "mcp"
+        ? compiled.mcp
+        : compiled.hooks;
+  if (validate === undefined) return [];
   validate(document);
   const scope: Scope = { data: document, pathPrefix: [], schemaPrefix: "#" };
   const errors: SchemaError[] = [];
@@ -206,7 +212,7 @@ function toFinding(
 ): Finding {
   const finding: Finding = {
     rule: rule.id,
-    level: rule.level,
+    level: problem.level ?? rule.level,
     file,
     field: fieldPath(problem.path),
     // Free text is described, not repeated: see `describeValue`.
@@ -265,7 +271,12 @@ function reportUnreadable(
   newest: string,
   out: Inspection,
 ): void {
-  const name = kind === "plugin" ? "plugin.json" : "mcp.json";
+  const name =
+    kind === "plugin"
+      ? "plugin.json"
+      : kind === "mcp"
+        ? "mcp.json"
+        : "hooks.json";
   let rule: Rule =
     kind === "plugin" ? manifestContainment : mcpComponentLocation;
   let fix =
@@ -340,7 +351,12 @@ function checkFile(
     text: entry.text,
     parsed,
     specVersion: null,
-    supportedVersions: registry.versions,
+    supportedVersions:
+      kind === "hooks"
+        ? registry.versions.filter(
+            (candidate) => registry.get(candidate)?.hooks,
+          )
+        : registry.versions,
     ...(sibling === undefined ? {} : { sibling }),
   };
 
@@ -349,7 +365,19 @@ function checkFile(
   )) {
     const problems = gate.check(base);
     if (problems.length > 0) {
-      for (const problem of problems) emit(gate, newest, problem);
+      const declared =
+        parsed.ok && isObject(parsed.value) ? parsed.value.$schema : undefined;
+      const hint =
+        typeof declared === "string"
+          ? /\/schemas\/(\d+\.\d+\.\d+)\//.exec(declared)?.[1]
+          : undefined;
+      const specVersion =
+        (hint !== undefined && registry.versions.includes(hint)
+          ? hint
+          : sibling?.specVersion) ??
+        registry.versions[registry.versions.length - 1] ??
+        newest;
+      for (const problem of problems) emit(gate, specVersion, problem);
       out.result.files.push({ file: entry.path, kind, specVersion: null });
       return;
     }
@@ -406,6 +434,16 @@ export function inspect(
           : declaredVersionOf(input.plugin.text, "plugin", registry.versions),
     };
     checkEntry("mcp", input.mcp, registry, rules, sibling, out);
+  }
+  if (input.hooks !== undefined) {
+    const sibling = {
+      present: input.plugin !== undefined,
+      specVersion:
+        input.plugin === undefined || !("text" in input.plugin)
+          ? null
+          : declaredVersionOf(input.plugin.text, "plugin", registry.versions),
+    };
+    checkEntry("hooks", input.hooks, registry, rules, sibling, out);
   }
   out.result.findings.sort(compareFindings);
   out.result.paths = out.result.findings.map((f) => paths.get(f) ?? []);

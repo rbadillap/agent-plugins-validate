@@ -5,13 +5,64 @@ import { canonicalSchema } from "./schema-version.ts";
 
 const _NAME_PATTERN = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
-function checkPlugin(manifest: Record<string, unknown>) {
+function checkPlugin(manifest: Record<string, unknown>, version = "1.0.0") {
   const text = JSON.stringify({
-    $schema: canonicalSchema("1.0.0", "plugin"),
+    $schema: canonicalSchema(version, "plugin"),
     ...manifest,
   });
   return check({ root: "", plugin: { path: "plugin.json", text } }).findings;
 }
+
+test("1.1 metadata fields are typed and the new fields are recognized", () => {
+  const findings = checkPlugin(
+    {
+      name: "example-plugin",
+      displayName: 3,
+      privacyPolicyUrl: false,
+      termsOfServiceUrl: [],
+    },
+    "1.1.0",
+  );
+  assert.deepEqual(
+    findings.map(({ rule, field }) => [rule, field]),
+    [
+      ["field-type", "displayName"],
+      ["field-type", "privacyPolicyUrl"],
+      ["field-type", "termsOfServiceUrl"],
+    ],
+  );
+});
+
+test("the 1.1 name pattern rejects invalid characters and endings once", () => {
+  for (const name of ["Upper", "ends-", "ends.", "has--repeat", "has..dots"]) {
+    const findings = checkPlugin({ name }, "1.1.0");
+    assert.deepEqual(
+      findings.map(({ rule }) => rule),
+      ["plugin-name"],
+      name,
+    );
+  }
+  assert.deepEqual(checkPlugin({ name: "example-plugin" }, "1.1.0"), []);
+});
+
+test("extensions type keeps its warning in 1.0 and is fatal in 1.1", () => {
+  const legacy = checkPlugin(
+    { name: "example-plugin", extensions: "bad" },
+    "1.0.0",
+  );
+  const current = checkPlugin(
+    { name: "example-plugin", extensions: "bad" },
+    "1.1.0",
+  );
+  assert.deepEqual(
+    legacy.map(({ rule, level }) => [rule, level]),
+    [["extensions-type", "warning"]],
+  );
+  assert.deepEqual(
+    current.map(({ rule, level }) => [rule, level]),
+    [["extensions-type", "error"]],
+  );
+});
 
 test("a manifest with an unknown field and nothing else has only warnings", () => {
   const findings = checkPlugin({ name: "example-plugin", skills: [] });

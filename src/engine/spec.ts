@@ -1,9 +1,12 @@
-import { headings100 } from "./spec-headings.ts";
+import { headings100, headings110 } from "./spec-headings.ts";
 
 const SPEC_REPOSITORY =
   "https://github.com/agentplugins/agent-plugins-spec/blob";
 
-const HEADINGS: Record<string, readonly string[]> = { "1.0.0": headings100 };
+const HEADINGS: Record<string, readonly string[]> = {
+  "1.0.0": headings100,
+  "1.1.0": headings110,
+};
 
 /** GitHub's anchor for a heading. */
 export function slug(heading: string): string {
@@ -39,9 +42,11 @@ export function specUrl(version: string, section: string): string {
  * ("stdio"). Null when the URL isn't one of the sections of a vendored version.
  */
 export function sectionLabel(url: string): string | null {
+  const version = /\/v(\d+\.\d+\.\d+)\//.exec(url)?.[1] ?? "1.0.0";
+  const headings = headingsFor(version);
   const anchor = url.split("#")[1];
   if (anchor === undefined) return null;
-  const heading = headings100.find((h) => slug(h) === anchor);
+  const heading = headings.find((h) => slug(h) === anchor);
   if (heading === undefined) return null;
   const number = /^\d+(?:\.\d+)*/.exec(heading)?.[0];
   return number === undefined ? heading : `§${number}`;

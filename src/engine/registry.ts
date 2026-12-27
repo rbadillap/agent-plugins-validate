@@ -17,11 +17,13 @@ export const SERVER_DEFS: Record<ServerType, string> = {
 export interface SchemaSource {
   plugin: object;
   mcp: object;
+  hooks?: object;
 }
 
 export interface CompiledSchemas {
   plugin: ValidateFunction;
   mcp: ValidateFunction;
+  hooks?: ValidateFunction;
   servers: Record<ServerType, ValidateFunction>;
 }
 
@@ -67,9 +69,12 @@ export function createRegistry(
     ajv.addSchema(source.plugin);
     ajv.addSchema(source.mcp);
     const mcpId = idOf(source.mcp);
+    const hooksId = source.hooks === undefined ? undefined : idOf(source.hooks);
+    if (source.hooks !== undefined) ajv.addSchema(source.hooks);
     compiled.set(version, {
       plugin: compile(ajv, idOf(source.plugin)),
       mcp: compile(ajv, mcpId),
+      ...(hooksId === undefined ? {} : { hooks: compile(ajv, hooksId) }),
       servers: {
         stdio: compile(ajv, `${mcpId}#/$defs/${SERVER_DEFS.stdio}`),
         "streamable-http": compile(

@@ -1,12 +1,12 @@
 import type { FileKind, Problem, Rule, RuleContext } from "../engine/types.ts";
 
 const CANONICAL =
-  /^https:\/\/agent-plugins\.org\/schemas\/([^/]+)\/(?:plugin|mcp)\.schema\.json$/;
+  /^https:\/\/agent-plugins\.org\/schemas\/([^/]+)\/(?:plugin|mcp|hooks)\.schema\.json$/;
 
 // The shape of a schema identifier. A value of this shape holds nothing but a version, so it may be
 // shown; any other value is described.
 const SCHEMA_SHAPE =
-  /^https?:\/\/agent-plugins\.org\/schemas\/\d+\.\d+\.\d+\/(?:plugin|mcp)\.schema\.json$/;
+  /^https?:\/\/agent-plugins\.org\/schemas\/\d+\.\d+\.\d+\/(?:plugin|mcp|hooks)\.schema\.json$/;
 
 export function canonicalSchema(version: string, kind: FileKind): string {
   return `https://agent-plugins.org/schemas/${version}/${kind}.schema.json`;
@@ -30,11 +30,16 @@ function fixFor(
   declared: unknown,
   kind: FileKind,
   supported: readonly string[],
+  preferred?: string,
 ): string {
   const latest = supported[0];
-  if (latest === undefined) return "use a supported $schema";
+  const suggestion =
+    preferred !== undefined && supported.includes(preferred)
+      ? preferred
+      : latest;
+  if (suggestion === undefined) return "use a supported $schema";
   if (declared === undefined) {
-    return `add "$schema": "${canonicalSchema(latest, kind)}"`;
+    return `add "$schema": "${canonicalSchema(suggestion, kind)}"`;
   }
   const match = CANONICAL.exec(
     typeof declared === "string"
@@ -46,16 +51,16 @@ function fixFor(
     return `use "${canonicalSchema(version, kind)}"`;
   }
   if (version !== undefined) {
-    return `use "${canonicalSchema(latest, kind)}"; this Action supports Agent Plugins ${supported.join(", ")}`;
+    return `use "${canonicalSchema(suggestion, kind)}"; this Action supports Agent Plugins ${supported.join(", ")}`;
   }
-  return `use "${canonicalSchema(latest, kind)}"`;
+  return `use "${canonicalSchema(suggestion, kind)}"`;
 }
 
 export const schemaVersion: Rule = {
   id: "schema-version",
   level: "error",
   section: "5.2",
-  sections: { mcp: "7.2.1" },
+  sections: { mcp: "7.2.1", hooks: "7.3.1" },
   effect:
     "Clients that follow the spec reject the plugin when they don't recognize this version.",
   effects: {
@@ -78,7 +83,12 @@ export const schemaVersion: Rule = {
         ...(typeof declared === "string" && SCHEMA_SHAPE.test(declared)
           ? { currentText: JSON.stringify(declared) }
           : {}),
-        fix: fixFor(declared, ctx.kind, ctx.supportedVersions),
+        fix: fixFor(
+          declared,
+          ctx.kind,
+          ctx.supportedVersions,
+          ctx.sibling?.specVersion ?? undefined,
+        ),
       },
     ];
   },
