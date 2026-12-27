@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rbadillap/agent-plugins-validate@32d0b41fe1d3881049730c9120660298adcec37d # v1.0.0
+      - uses: rbadillap/agent-plugins-validate@v2.0.0
 ```
 
 That's it. No configuration, no tokens, no secrets.
@@ -34,6 +34,8 @@ If something's wrong, a note appears on the exact line of your pull request:
 
 ![A failed check on line 9 of mcp.json, in the pull request's Files changed tab](docs/images/annotation.png)
 
+> Historical Agent Plugins 1.0.0 example:
+>
 > ❌ **mcp.json, line 9**
 > mcpServers.docs.type is "http". Use "streamable-http".
 > Clients that follow the spec skip this server until it's fixed. Spec: §7.2.1 https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md#721-discovery-and-configuration
@@ -52,7 +54,7 @@ And the run's summary gives you the full picture:
 > |---|---|---|---|---|---|
 > | ❌ | `mcp.json` | `mcpServers.docs.type` | `"http"` | use `"streamable-http"` | [§7.2.1](https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md#721-discovery-and-configuration) |
 
-When everything is right, the check turns green and the summary simply says so: "Both manifests follow the Agent Plugins spec (1.0.0)."
+Historical Agent Plugins 1.0.0 summary example: "Both manifests follow the Agent Plugins spec (1.0.0)." A plugin using 1.1.0 may also include its optional `hooks.json` companion.
 
 ## What it checks
 
@@ -81,9 +83,9 @@ All the rules, with what each one checks and its spec section, are in [docs/rule
 
 Levels follow what the spec says a client does with the problem:
 
-- **Error:** a client rejects the plugin, turns off its MCP servers, or skips a server. Fails the check.
-- **Warning:** the spec requires it, but a client reports the problem and keeps loading, such as an unknown top-level field in `plugin.json` ([§5.2](https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md#52-manifest-object)). Doesn't fail.
-- **Notice:** something the spec recommends (SHOULD) but doesn't require, such as a Semantic Versioning `version` ([§10.2](https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md#102-plugin-versions)). Doesn't fail.
+- **Error:** a client rejects the plugin, turns off its MCP servers, skips a server or hook handler, or disables portable hooks. Fails the check. In 1.1.0, a malformed event is skipped, a malformed handler (including invalid extensions) is skipped, and invalid hooks JSON/schema disables portable hooks without rejecting the plugin.
+- **Warning:** the spec requires it, but a client reports the problem and keeps loading, such as an unknown top-level field in `plugin.json` ([§5.2](https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#52-manifest-object)). Doesn't fail.
+- **Notice:** something the spec recommends (SHOULD) but doesn't require, such as a Semantic Versioning `version` ([§10.2](https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#102-plugin-versions)). Doesn't fail.
 
 ## Questions you might have
 
@@ -114,7 +116,7 @@ No. Reading your files is all it needs. If you turn on issues, it uses the token
 Tell it where your `plugin.json` is. It checks the `mcp.json` next to it automatically:
 
 ```yaml
-      - uses: rbadillap/agent-plugins-validate@32d0b41fe1d3881049730c9120660298adcec37d # v1.0.0
+      - uses: rbadillap/agent-plugins-validate@v2.0.0
         with:
           manifests: plugins/*/plugin.json
 ```
@@ -157,7 +159,7 @@ Yes. Every run writes a JSON report with one entry per finding, and the `report`
 
 ```yaml
       - id: manifests
-        uses: rbadillap/agent-plugins-validate@32d0b41fe1d3881049730c9120660298adcec37d # v1.0.0
+        uses: rbadillap/agent-plugins-validate@v2.0.0
       - if: always() && steps.manifests.outputs.findings != '0'
         run: echo "Something to look at, see the summary of this run"
 ```
@@ -203,7 +205,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rbadillap/agent-plugins-validate@32d0b41fe1d3881049730c9120660298adcec37d # v1.0.0
+      - uses: rbadillap/agent-plugins-validate@v2.0.0
         with:
           open-issues: true
 ```
@@ -212,7 +214,7 @@ jobs:
 - **Only real regressions:** a check that passed at the commit before the push and fails now. No proof, no issue.
 - **One issue per problem**, never repeated, with the `agent-plugins-validate` label. It only ever touches issues it opened.
 - **Closed by the fix.** When the check passes again, the issue closes with a comment naming the commit.
-- **Errors and warnings only.** Notices never open issues.
+- **Errors and warnings only, except hooks.** Notices never open issues. Hook findings are reported normally but are excluded from regression issue reconciliation.
 
 How it decides, what it tracks and its limits are in [docs/issues.md](docs/issues.md).
 
@@ -220,8 +222,11 @@ How it decides, what it tracks and its limits are in [docs/issues.md](docs/issue
 
 | Pin | Example | You get |
 |---|---|---|
-| Commit SHA (recommended) | `rbadillap/agent-plugins-validate@32d0b41…cec37d # v1.0.0` | Exactly the code you reviewed. A SHA can't be moved to point at different code. |
-| Major tag | `rbadillap/agent-plugins-validate@v1` | Every v1 fix without touching your workflow. The `v1` tag moves with each release. |
+| Commit SHA (recommended) | Pin the full commit SHA of the release you reviewed | Exactly the code you reviewed. A SHA can't be moved to point at different code. |
+| Major tag | `rbadillap/agent-plugins-validate@v2` | Every v2 fix without touching your workflow. The `v2` tag moves with each v2 release. |
+| Exact release | `rbadillap/agent-plugins-validate@v2.0.0` | The immutable 2.0.0 release. Use this pin in the examples below when you want the v2 report contract. |
+
+The 2.0.0 release supports Agent Plugins 1.0.0 and 1.1.0, including optional 1.1.0 portable hooks. It is a major upgrade because reports use version 2 and add `hooks` to `files[].kind`; scripts expecting report v1 should stay on `@v1`. The immutable SHA shown in the historical examples above is for v1.0.0 only; it is not a v2 pin.
 
 To keep a SHA up to date, let Dependabot open the pull requests. It updates the SHA and the version comment together. Add this to `.github/dependabot.yml`:
 
@@ -269,7 +274,7 @@ GitHub's API limit was reached during this run. The issues for it are skipped, a
 
 ### Specification and bundled schemas
 
-The checks follow [Agent Plugins 1.0.0](https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md). The official schemas ship inside this Action, in [`schemas/`](schemas/), under their own Apache-2.0 license ([notice](schemas/1.0.0/NOTICE.md), [license text](schemas/1.0.0/LICENSE)). A manifest that declares a version this Action doesn't support gets one finding saying so, never a guess.
+The checks follow [Agent Plugins 1.0.0](https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md) and [1.1.0](https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md), with schemas shipped in [`schemas/`](schemas/) under their Apache-2.0 license ([1.0 notice](schemas/1.0.0/NOTICE.md), [1.1 notice](schemas/1.1.0/NOTICE.md), [license text](schemas/1.0.0/LICENSE)). A manifest that declares a version this Action doesn't support gets one finding saying so, never a guess.
 
 ## License
 

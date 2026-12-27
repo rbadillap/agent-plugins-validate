@@ -12,8 +12,8 @@ reports, and neither overwrites the other. The schema is [`report.schema.json`](
   "valid": false,
   "counts": { "error": 1, "warning": 0, "notice": 0 },
   "files": [
-    { "file": "plugin.json", "kind": "plugin", "specVersion": "1.0.0", "status": "pass" },
-    { "file": "mcp.json", "kind": "mcp", "specVersion": "1.0.0", "status": "fail" },
+    { "file": "plugin.json", "kind": "plugin", "specVersion": "1.1.0", "status": "pass" },
+    { "file": "mcp.json", "kind": "mcp", "specVersion": "1.1.0", "status": "fail" },
     { "file": "hooks.json", "kind": "hooks", "specVersion": "1.1.0", "status": "pass" }
   ],
   "findings": [
@@ -24,7 +24,7 @@ reports, and neither overwrites the other. The schema is [`report.schema.json`](
       "field": "mcpServers.docs.type",
       "current": "\"http\"",
       "fix": "use \"streamable-http\"",
-      "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md#721-discovery-and-configuration",
+      "spec": "https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md#721-discovery-and-configuration",
       "line": 4
     }
   ],

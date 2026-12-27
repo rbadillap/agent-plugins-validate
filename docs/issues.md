@@ -13,7 +13,9 @@ Issues are off by default. This page describes what happens when you turn them o
 - **Only real regressions.** A regression is a check that passed at the commit before the push and fails now. The Action proves it by reading the previous version of your manifests through GitHub's API: both of a plugin's files (`plugin.json` and `mcp.json`) at that commit, because some checks compare them. Problems that already existed when you turned issues on appear in the summary, never as issues.
 - **No proof, no issue.** When the Action can't show that a check passed before, it opens nothing: on the first push of a branch, after a force-push, when the previous commit can't be reached, or for a manifest that didn't exist before.
 - **Errors and warnings only.** Notices never open issues.
-- **`mcp-version-match`.** The one check that compares a plugin's two files, the matching `$schema` versions, can't fail while 1.0.0 is the only supported version, so no issue depends on it yet.
+- **Hooks are excluded.** Hook findings remain in reports and annotations but are not reconciled as regression issues.
+- **Cross-file checks.** The matching `$schema` versions in `plugin.json` and `mcp.json` are compared. A mismatch opens an issue only when both files had supported versions and matched at the prior commit.
+- **Companion hooks are optional.** A plugin root may have a sibling `hooks.json`; it is reported, but hooks findings never open, update or close regression issues.
 
 ## How an issue is tracked
 
