@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -23,6 +24,14 @@ const BAD_MCP = `{
   }
 }
 `;
+const PLUGIN_1_1 = JSON.stringify({
+  $schema: canonicalSchema("1.1.0", "plugin"),
+  name: "example-plugin",
+});
+const HOOKS_1_1 = JSON.stringify({
+  $schema: canonicalSchema("1.1.0", "hooks"),
+  hooks: { Stop: [{ command: "node" }] },
+});
 
 const sandbox = createSandbox;
 type Sandbox = ReturnType<typeof createSandbox>;
@@ -56,6 +65,7 @@ test("a passing repository: exit 0, one sentence, the outputs and a report", asy
       `valid<<ghadelimiter_r1\ntrue\nghadelimiter_r1\nfindings<<ghadelimiter_r1\n0\nghadelimiter_r1\nreport<<ghadelimiter_r1\n${reportPath}\nghadelimiter_r1\n`,
     );
     const report = JSON.parse(sb.files.get(reportPath) ?? "null");
+    assert.equal(report.reportVersion, 2);
     assert.equal(report.valid, true);
     assert.deepEqual(
       report.files.map((f: { status: string }) => f.status),
@@ -232,7 +242,24 @@ test("report.json validates against docs/report.schema.json", async () => {
         `${name}: ${JSON.stringify(validate.errors)}`,
       );
     }
-    assert.ok(!validate({ reportVersion: 2 }));
+    rmSync(path.join(sb.repo, "mcp.json"), { force: true });
+    put(sb, "plugin.json", PLUGIN_1_1);
+    put(sb, "hooks.json", HOOKS_1_1);
+    sb.files.clear();
+    await run(sb.context({ action: "hooks", manifests: "plugin.json" }), {
+      io: sb.io,
+    });
+    const hooksReport = JSON.parse(
+      sb.files.get(
+        path.join(sb.temp, "agent-plugins-validate", "hooks", "report.json"),
+      ) ?? "null",
+    );
+    assert.ok(validate(hooksReport), JSON.stringify(validate.errors));
+    assert.deepEqual(
+      hooksReport.files.map((file: { kind: string }) => file.kind),
+      ["plugin", "hooks"],
+    );
+    assert.ok(!validate({ reportVersion: 1 }));
   } finally {
     sb.cleanup();
   }

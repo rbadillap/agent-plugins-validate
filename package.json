@@ -1,9 +1,9 @@
 {
   "name": "agent-plugins-validate",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Check plugin.json and mcp.json against the Agent Plugins specification.",
+  "description": "Check plugin.json, mcp.json and hooks.json against the Agent Plugins specification.",
   "license": "MIT",
   "engines": {
     "node": ">=24"

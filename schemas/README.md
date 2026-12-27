@@ -14,6 +14,8 @@ schemas/<version>/
 
 `make check-schemas` recomputes every `SHA256SUMS` and fails on any mismatch, or on a schema file that no checksum line lists. Never edit a vendored schema.
 
+The 1.0.0 directory contains the plugin and MCP schemas; the 1.1.0 directory also contains the portable hooks schema. The 1.1.0 schemas are copied unchanged from the `v1.1.0` tag at commit `3d00b03add3144cf21697ece5b233cb2af41d886`; see that version's `NOTICE.md` for provenance.
+
 ## Adding a version
 
 Release tags only. Never fetch from a branch, and never vendor a draft version.

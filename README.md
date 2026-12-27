@@ -5,7 +5,7 @@
 
 **Make sure your Agent Plugin actually loads, before anyone installs it.**
 
-An Agent Plugin is a package of skills and MCP servers that AI clients load, described by a `plugin.json` and an `mcp.json`. This GitHub Action checks both against the [Agent Plugins specification](https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md). When something's wrong, it tells you exactly what, and how to fix it, right in your pull request.
+An Agent Plugin is a package of skills and MCP servers that AI clients load, described by `plugin.json` and `mcp.json`, with optional portable hooks in `hooks.json` under Agent Plugins 1.1.0. This GitHub Action checks manifests against the supported [Agent Plugins 1.0.0](https://github.com/agentplugins/agent-plugins-spec/blob/v1.0.0/spec/1.0.0.md) and [1.1.0](https://github.com/agentplugins/agent-plugins-spec/blob/v1.1.0/spec/1.1.0.md) specifications. When something's wrong, it tells you exactly what, and how to fix it, right in your pull request.
 
 ## Get started in one minute
 
@@ -70,6 +70,8 @@ Every rule cites a section of the spec. The most common ones, by file:
 | `mcp.json` | `mcp-server-fields` | error | each server has the fields of its type |
 | `mcp.json` | `mcp-url` | error | `url` is an absolute `http` or `https` URL, without credentials |
 | `mcp.json` | `mcp-env-name` | warning | no `env` name with `=` in it |
+| `hooks.json` (1.1.0) | `hooks-event` | warning | hook event names and nonempty handler lists are supported |
+| `hooks.json` (1.1.0) | `hooks-handler` | error | each handler has valid command, arguments and extension fields |
 | both | `json-syntax` | error | the file is valid JSON |
 | both | `schema-version` | error | `$schema` names a supported version |
 
@@ -95,7 +97,7 @@ No. It runs inside your own workflow, and the official spec files are bundled wi
 <details>
 <summary><b>Will it suddenly break my CI?</b></summary>
 
-No. Only real problems fail the check: the ones that stop your plugin, or one of its MCP servers, from loading. Suggestions from the spec appear as notes and never fail anything. When a new check is added, it starts as a warning and only becomes an error in a new major version, so `@v1` never breaks on its own.
+No. Only problems with the consequence defined by the specification fail the check. The 2.0.0 major adds 1.1.0 hooks validation and report version 2; the existing `@v1` action and its report contract remain unchanged.
 
 </details>
 
@@ -141,7 +143,7 @@ Yes. Every run writes a JSON report with one entry per finding, and the `report`
 
 | Input | Default | What it does |
 |---|---|---|
-| `manifests` | `plugin.json`<br>`mcp.json` | Files or patterns to check, one per line, from the repository root. Only files named `plugin.json` or `mcp.json` are read. The `mcp.json` next to each `plugin.json` is always checked with it, and a missing one is fine. **A line that matches no file fails the step**, with a message naming that line. |
+| `manifests` | `plugin.json`<br>`mcp.json` | Files or patterns to check, one per line, from the repository root. Only `plugin.json` and `mcp.json` select plugin roots; each selected plugin's sibling `mcp.json` and optional root `hooks.json` are checked. Nested client-native `hooks.json` files are ignored. **A line that matches no file fails the step**, with a message naming that line. |
 | `open-issues` | `false` | Open an issue when something breaks on your default branch. [How](#open-issues-on-regressions-optional) |
 | `token` | `${{ github.token }}` | Used only when `open-issues` is on. You don't need to set it. |
 
@@ -174,7 +176,7 @@ This is the one place for what the Action can reach.
 - **No network.** With `open-issues` off, the Action makes no HTTP, DNS or socket use at all. With it on, it talks only to GitHub's API, to read the previous version of your manifests and to manage its own issues. No telemetry. The schemas are bundled, so nothing is downloaded.
 - **No secrets.** It reads none and has no token of its own. With `open-issues` on, it uses the `token` input, which defaults to the workflow's `GITHUB_TOKEN`.
 - **Small writes.** The step outputs, the job summary, the JSON report in the runner's temporary directory and, only if you opt in, its own issues. It never comments on pull requests, pushes commits or touches issues it didn't open.
-- **Your files.** It reads only files named `plugin.json` or `mcp.json` inside your checkout, never follows a link out of it, and never runs what it reads. What your manifests contain is treated as untrusted text in annotations, summaries and issues.
+- **Your files.** It reads bounded `plugin.json` and `mcp.json` roots and an optional bounded root `hooks.json` beside a plugin, never follows a link out of your checkout, and never runs what it reads. What your manifests contain is treated as untrusted text in annotations, summaries and issues.
 
 It has no opinion on how your MCP servers authenticate or confirm writes. The spec leaves those to the client.
 
@@ -247,7 +249,7 @@ A new check arrives as a `warning` (or `notice`) in a minor release, and becomes
 <details>
 <summary><b><code>manifests line 1: "plugin.json" matched no file</code></b></summary>
 
-A line of `manifests` matches nothing in the checkout. The line is quoted in the message. Check its spelling and that the path starts at the repository root, and that `actions/checkout` runs before the Action. Only files named `plugin.json` or `mcp.json` can match.
+A line of `manifests` matches nothing in the checkout. The line is quoted in the message. Check its spelling and that the path starts at the repository root, and that `actions/checkout` runs before the Action. Only `plugin.json` or `mcp.json` can select a root; `hooks.json` is an optional companion of a selected plugin.
 
 </details>
 
